@@ -45,3 +45,17 @@ A alteração de clima foi enviada à branch `main`. Os workflows Android e iOS 
 - Serviços públicos de mapas/roteamento podem ter limites, indisponibilidade e políticas de uso.
 - Dados de clima não substituem alertas oficiais ou informações das autoridades rodoviárias.
 - Esta versão deve ser tratada como protótipo de viagem até concluir as pendências e os testes em aparelhos reais.
+
+
+## Complemento da revisão — estado das compilações
+
+- Commit revisado: `f83c3789dee9086412bece9351954b54fba72f11`.
+- Android run #11 (`50719677687`): em execução no momento desta consulta. A compilação da interface, criação do projeto Android, permissões GPS e sincronização nativa passaram; a geração do APK ainda não havia terminado.
+- iOS run #8 (`50719677632`): em execução no momento desta consulta. A interface, criação do projeto iOS, sincronização nativa e configuração da permissão GPS passaram; a compilação para simulador ainda não havia terminado.
+- APK publicado disponível: `android-v9`, gerado por commit anterior (`4a0b68ec`), portanto não inclui a última melhoria do timeout/validação do clima.
+- O workflow iOS gera `App.app` para simulador com assinatura desativada (`CODE_SIGNING_ALLOWED=NO`). Isso não é um IPA instalável em iPhone físico.
+- `package.json` oferece somente `dev`, `build`, `preview` e `cap:sync`; não há scripts automatizados de testes unitários, integração, lint ou análise estática dedicados.
+
+## Conclusão de QA
+
+As Actions comprovam compilação, não comprovam funcionamento real de GPS, permissões, rotas, áudio, offline ou assistente em dispositivos físicos. Os testes funcionais desses recursos continuam pendentes. O backend Floot associado ao projeto ainda consta como não publicado; por isso, a Guia Liman não está conectada no APK independente. A publicação do backend e a configuração segura de `VITE_TRAVEL_ASSISTANT_URL` continuam necessárias.
