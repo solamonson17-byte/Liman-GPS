@@ -61,7 +61,7 @@ jobs:
               marker = "    <application"
               if marker not in manifest:
                   raise SystemExit("Não encontrei a tag application no AndroidManifest.xml")
-              manifest = manifest.replace(marker, "\\n".join(missing) + "\\n" + marker, 1)
+              manifest = manifest.replace(marker, "\n".join(missing) + "\n" + marker, 1)
               path.write_text(manifest)
           print("Permissões de localização conferidas no AndroidManifest.xml")
           PY
