@@ -6,6 +6,21 @@ import styles from './_index.module.css';
 import WorldMap from '../components/WorldMap';
 import { postTravelAssistant } from '../endpoints/travel-assistant_POST.schema';
 
+
+function speakNavigation(message: string) {
+  if (!('speechSynthesis' in window)) return;
+  const utterance = new SpeechSynthesisUtterance(message);
+  const voices = window.speechSynthesis.getVoices();
+  const portuguese = voices.filter(voice => /^pt[-_]BR$/i.test(voice.lang));
+  const femaleVoice = portuguese.find(voice => /female|luciana|francisca|maria|camila|fernanda|bruna|vitoria|vitória|sofia|helena/i.test(voice.name));
+  utterance.voice = femaleVoice || portuguese[0] || null;
+  utterance.lang = 'pt-BR';
+  utterance.pitch = 1.08;
+  utterance.rate = 0.96;
+  window.speechSynthesis.cancel();
+  window.speechSynthesis.speak(utterance);
+}
+
 export default function HomePage() {
   const [tab, setTab] = useState('mapa');
   const [selectedRoute, setSelectedRoute] = useState('');
@@ -50,7 +65,7 @@ export default function HomePage() {
       const distance = distanceMeters(latitude, longitude, loc[1], loc[0]);
       if (distance < 350 && lastAnnouncedStep !== nextIndex) {
         setLastAnnouncedStep(nextIndex);
-        if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(`${Math.round(distance)} metros. ${nextStep.instruction}`));
+        speakNavigation(`${Math.round(distance)} metros. ${nextStep.instruction}`);
       }
       if (distance < 35) setCurrentStepIndex(nextIndex);
     }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
@@ -349,7 +364,7 @@ export default function HomePage() {
     setNavigationStarted(true);
     setRouteError('');
     const first = chosen.steps?.[0]?.instruction || 'Siga pela rota indicada.';
-    if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(`Navegação iniciada. ${first}`));
+    speakNavigation(`Navegação iniciada. ${first}`);
   }
 
   async function askAI(text = question) {
