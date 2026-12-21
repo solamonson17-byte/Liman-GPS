@@ -40,6 +40,10 @@ jobs:
       - name: Sincronizar app nativo
         run: npx cap sync ios
 
+      - name: Configurar texto de permissão do GPS
+        run: |
+          /usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 'O Liman Travel AI usa sua localização para mostrar sua posição e calcular rotas.'" ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c "Set :NSLocationWhenInUseUsageDescription 'O Liman Travel AI usa sua localização para mostrar sua posição e calcular rotas.'" ios/App/App/Info.plist
+
       - name: Compilar para simulador
         run: |
           xcodebuild -project ios/App/App.xcodeproj \
