@@ -1,0 +1,58 @@
+name: Build Liman Travel AI iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "pages/**"
+      - "components/**"
+      - "endpoints/**"
+      - "main.tsx"
+      - "index.html"
+      - "base.css"
+      - "package.json"
+      - "vite.config.ts"
+      - "capacitor.config.ts"
+      - ".github/workflows/ios-app.yml"
+
+jobs:
+  build-ios-simulator:
+    runs-on: macos-15
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar dependências
+        run: npm install
+
+      - name: Compilar interface
+        run: npm run build
+
+      - name: Criar projeto iOS
+        run: npx cap add ios
+
+      - name: Sincronizar app nativo
+        run: npx cap sync ios
+
+      - name: Compilar para simulador
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj \
+            -scheme App \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Guardar app de simulador
+        uses: actions/upload-artifact@v4
+        with:
+          name: Liman-Travel-AI-iOS-Simulator
+          path: build/ios/Build/Products/Debug-iphonesimulator/App.app
+          if-no-files-found: error
+          retention-days: 30
