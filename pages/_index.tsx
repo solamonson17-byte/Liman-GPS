@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Geolocation } from '@capacitor/geolocation';
 import { Capacitor } from '@capacitor/core';
-import { MapPin, Navigation, Search, Menu, Layers, CloudLightning, Construction, AlertTriangle, Compass, MessageCircle, Download, Clock3, Route, Sparkles, ChevronRight, ArrowLeftRight, LocateFixed, ShieldCheck, X, Send, Bookmark, CarFront, Mountain, Hotel, Fuel } from 'lucide-react';
+import { MapPin, Navigation, Search, Menu, Layers, CloudLightning, Construction, AlertTriangle, Compass, MessageCircle, Download, Clock3, Route, Sparkles, ChevronRight, ArrowLeftRight, LocateFixed, ShieldCheck, X, Send, Bookmark, CarFront, Mountain, Hotel, Fuel, Maximize2, Minimize2 } from 'lucide-react';
 import styles from './_index.module.css';
 import WorldMap from '../components/WorldMap';
 import { postTravelAssistant } from '../endpoints/travel-assistant_POST.schema';
@@ -9,16 +9,29 @@ import { postTravelAssistant } from '../endpoints/travel-assistant_POST.schema';
 
 function speakNavigation(message: string) {
   if (!('speechSynthesis' in window)) return;
+  const synth = window.speechSynthesis;
+  synth.cancel();
   const utterance = new SpeechSynthesisUtterance(message);
-  const voices = window.speechSynthesis.getVoices();
-  const portuguese = voices.filter(voice => /^pt[-_]BR$/i.test(voice.lang));
-  const femaleVoice = portuguese.find(voice => /female|luciana|francisca|maria|camila|fernanda|bruna|vitoria|vitória|sofia|helena/i.test(voice.name));
-  utterance.voice = femaleVoice || portuguese[0] || null;
   utterance.lang = 'pt-BR';
   utterance.pitch = 1.08;
   utterance.rate = 0.96;
-  window.speechSynthesis.cancel();
-  window.speechSynthesis.speak(utterance);
+  utterance.volume = 1;
+  let spoken = false;
+  const speakOnce = () => {
+    if (spoken) return;
+    spoken = true;
+    synth.removeEventListener('voiceschanged', speakOnce);
+    const voices = synth.getVoices();
+    const portuguese = voices.filter(voice => /^pt[-_]BR$/i.test(voice.lang));
+    const femaleVoice = portuguese.find(voice => /female|luciana|francisca|maria|camila|fernanda|bruna|vitoria|vitória|sofia|helena/i.test(voice.name));
+    utterance.voice = femaleVoice || portuguese[0] || null;
+    synth.speak(utterance);
+  };
+  if (synth.getVoices().length) speakOnce();
+  else {
+    synth.addEventListener('voiceschanged', speakOnce, { once: true });
+    window.setTimeout(speakOnce, 1500);
+  }
 }
 
 export default function HomePage() {
@@ -30,6 +43,7 @@ export default function HomePage() {
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState('');
   const [navigationStarted, setNavigationStarted] = useState(false);
+  const [mapFullscreen, setMapFullscreen] = useState(false);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [lastAnnouncedStep, setLastAnnouncedStep] = useState(-1);
   const [navPosition, setNavPosition] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -362,6 +376,7 @@ export default function HomePage() {
     setCurrentStepIndex(0);
     setLastAnnouncedStep(0);
     setNavigationStarted(true);
+    setMapFullscreen(false);
     setRouteError('');
     const first = chosen.steps?.[0]?.instruction || 'Siga pela rota indicada.';
     speakNavigation(`Navegação iniciada. ${first}`);
@@ -390,7 +405,7 @@ export default function HomePage() {
       <button className={styles.iconButton} aria-label="Menu"><Menu size={21}/></button>
     </header>
 
-    <section className={styles.searchPanel}>
+    {!navigationStarted && <section className={styles.searchPanel}>
       <div className={styles.searchTitle}><div><span className={styles.eyebrow}>PLANEJE SUA VIAGEM</span><h1>Para onde vamos?</h1></div><button className={styles.saveButton} onClick={() => setSaved(!saved)}><Bookmark size={17} fill={saved ? 'currentColor' : 'none'}/>{saved ? 'Salvo' : 'Salvar'}</button></div>
       <div className={styles.fields}>
         <label><span>SAÍDA</span><div><MapPin size={17}/><input value={origin} onChange={e => setOrigin(e.target.value)} aria-label="Cidade de saída"/></div></label>
@@ -398,31 +413,31 @@ export default function HomePage() {
         <label><span>DESTINO</span><div><Navigation size={17}/><input value={destination} onChange={e => setDestination(e.target.value)} aria-label="Destino"/></div></label>
       </div>
       <button className={styles.primaryButton} onClick={calculateRoutes} disabled={routeLoading}><Route size={18}/>{routeLoading ? 'Calculando rota…' : 'Calcular rotas reais'}</button>{routeError && <p className={styles.errorText}>{routeError}</p>}
-    </section>
+    </section>}
 
-    <nav className={styles.tabs}>
+    {!navigationStarted && <nav className={styles.tabs}>
       <button className={tab === 'mapa' ? styles.activeTab : ''} onClick={() => setTab('mapa')}><MapPin size={17}/> Mapa</button>
       <button className={tab === 'explorar' ? styles.activeTab : ''} onClick={() => setTab('explorar')}><Compass size={17}/> Explorar</button>
       <button className={tab === 'viagem' ? styles.activeTab : ''} onClick={() => setTab('viagem')}><CarFront size={17}/> Viagem</button>
-    </nav>
+    </nav>}
 
     {tab === 'mapa' && <>
-      <section className={styles.mapSection}>
-        <div className={styles.mapTop}><span className={styles.demoPill}><span/> MAPA MUNDIAL · OPENSTREETMAP</span><button className={styles.mapTool}><Layers size={17}/> Camadas</button></div>
+      <section className={`${styles.mapSection} ${mapFullscreen ? styles.mapFullscreen : ""} ${navigationStarted ? styles.navigationMap : ""}`}>
+        <div className={styles.mapTop}><span className={styles.demoPill}><span/> MAPA MUNDIAL · OPENSTREETMAP</span><div className={styles.mapTopActions}><button className={styles.mapTool}><Layers size={17}/> Camadas</button><button className={styles.mapTool} onClick={() => setMapFullscreen(!mapFullscreen)} aria-label={mapFullscreen ? "Sair da tela cheia" : "Ampliar mapa para tela cheia"}>{mapFullscreen ? <Minimize2 size={19}/> : <Maximize2 size={19}/>} {mapFullscreen ? "Reduzir mapa" : "Tela cheia"}</button></div></div>
         <div className={styles.mapCanvas}>
-          <WorldMap origin={mapOrigin} destination={mapDestination} routes={routeOptions} selectedRoute={selectedRoute} userLocation={coordinates ? { lat: coordinates.latitude, lon: coordinates.longitude } : null} navigationStarted={navigationStarted} navPosition={navPosition ? { lat: navPosition.latitude, lon: navPosition.longitude } : null}/>
+          <WorldMap origin={mapOrigin} destination={mapDestination} routes={routeOptions} selectedRoute={selectedRoute} userLocation={coordinates ? { lat: coordinates.latitude, lon: coordinates.longitude } : null} navigationStarted={navigationStarted} navPosition={navPosition ? { lat: navPosition.latitude, lon: navPosition.longitude } : null} fullscreen={mapFullscreen}/>
         </div>
         <div className={styles.mapActions}><button onClick={saveOfflineTrip} className={offline ? styles.offlineActive : ''}><Download size={16}/>{offline ? 'Roteiro salvo' : 'Salvar rota neste celular'}</button><button onClick={locateMe}><LocateFixed size={16}/>{coordinates ? 'Atualizar GPS' : 'Minha localização'}</button></div>
         <div className={styles.notice}><LocateFixed size={17}/><span>{locationStatus}{coordinates && ` Coordenadas: ${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}.`}</span></div>
-        {navigationStarted && <div className={styles.navigationPanel}><span className={styles.eyebrow}>NAVEGAÇÃO ATIVA</span><strong>{currentStep?.instruction || 'Siga pela rota indicada'}</strong><span>{currentStep ? `Manobra · ${formatDistance(currentStep.distance)}` : 'Siga com atenção e respeite a sinalização.'}</span><span className={styles.navigationDestination}>Destino: {destination} · {chosen?.distance || ''} da rota</span><button onClick={() => { setNavigationStarted(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }}>Encerrar navegação</button></div>}
+        {navigationStarted && <div className={styles.navigationPanel}><span className={styles.eyebrow}>NAVEGAÇÃO ATIVA</span><strong>{currentStep?.instruction || 'Siga pela rota indicada'}</strong><span>{currentStep ? `Manobra · ${formatDistance(currentStep.distance)}` : 'Siga com atenção e respeite a sinalização.'}</span><span className={styles.navigationDestination}>Destino: {destination} · {chosen?.distance || ''} da rota</span><button onClick={() => { setNavigationStarted(false); setMapFullscreen(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }}>Encerrar navegação</button></div>}
       </section>
 
-      <section className={styles.contentSection}>
+      {!navigationStarted && <section className={styles.contentSection}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SEU CAMINHO</span><h2>Rotas alternativas</h2></div><button className={styles.textButton} onClick={() => setShowRoutes(!showRoutes)}>{showRoutes ? 'Ocultar' : 'Mostrar'}</button></div>
         {showRoutes && (routeOptions.length ? <div className={styles.routeList}>{routeOptions.map(route => <button key={route.id} onClick={() => { setSelectedRoute(route.id); setNavigationStarted(false); setCurrentStepIndex(0); }} className={`${styles.routeCard} ${selectedRoute === route.id ? styles.routeSelected : ''}`}><span className={styles.routeRadio}>{selectedRoute === route.id && <i/>}</span><span className={styles.routeMain}><strong>{route.name}</strong><small>{route.detail}</small><em>{route.tag}</em></span><span className={styles.routeNumbers}><b>{route.time}</b><small>{route.distance}</small></span></button>)}</div> : <p className={styles.disclaimer}>Digite a saída e o destino e toque em “Calcular rotas reais”.</p>)}
         {chosen && !navigationStarted && <button className={styles.primaryButton} style={{marginTop:12}} onClick={startNavigation}><Navigation size={18}/> Começar partida</button>}
         <div className={styles.notice}><ShieldCheck size={17}/><span>Rotas calculadas pela rede viária OpenStreetMap/OSRM. Confirme as condições e sinalizações no local.</span></div>
-      </section>
+      </section>}
     </>}
 
     {tab === 'explorar' && <section className={styles.contentSection}><div className={styles.sectionHeading}><div><span className={styles.eyebrow}>DESCUBRA O CAMINHO</span><h2>O que encontrar por perto</h2></div></div><div className={styles.exploreGrid}><ExploreCard icon={Mountain} title="Pontos turísticos" text="Atrações e passeios" onClick={() => searchPlaces('ponto turístico museu parque')}/><ExploreCard icon={Hotel} title="Hospedagem" text="Hotéis e pousadas" onClick={() => searchPlaces('hotel pousada')}/><ExploreCard icon={Fuel} title="Postos" text="Paradas para abastecer" onClick={() => searchPlaces('posto de combustível')}/><ExploreCard icon={MapPin} title="Restaurantes" text="Onde fazer uma pausa" onClick={() => searchPlaces('restaurante')}/></div>{placesStatus && <p className={styles.disclaimer}>{placesStatus}</p>}<div className={styles.placeList}>{places.map(place => <div className={styles.placeCard} key={place.id}><strong>{place.name}</strong><span>{place.city || 'Endereço não informado'}</span><small>{place.type} · OpenStreetMap</small></div>)}</div></section>}
