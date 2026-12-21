@@ -90,13 +90,30 @@ export default function HomePage() {
   }
 
   async function geocodePlace(query: string) {
-    const response = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=1&lang=pt`);
-    if (!response.ok) throw new Error('O serviço de busca de lugares está indisponível.');
-    const data = await response.json();
-    const feature = data.features?.[0];
-    if (!feature?.geometry?.coordinates) throw new Error(`Não encontrei “${query}”. Tente incluir cidade e país.`);
-    const [lon, lat] = feature.geometry.coordinates;
-    return { lat, lon, label: feature.properties?.name || query };
+    let lastError = '';
+    try {
+      const response = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=1&lang=pt`, { signal: AbortSignal.timeout(12000) });
+      if (response.ok) {
+        const data = await response.json();
+        const feature = data.features?.[0];
+        if (feature?.geometry?.coordinates) {
+          const [lon, lat] = feature.geometry.coordinates;
+          return { lat, lon, label: feature.properties?.name || query };
+        }
+        lastError = 'O primeiro serviço não encontrou esse local.';
+      } else lastError = `Photon respondeu HTTP ${response.status}.`;
+    } catch { lastError = 'Photon não respondeu.'; }
+    try {
+      const response = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=1&language=pt&format=json`, { signal: AbortSignal.timeout(12000) });
+      if (response.ok) {
+        const data = await response.json();
+        const place = data.results?.[0];
+        if (place && Number.isFinite(place.latitude) && Number.isFinite(place.longitude)) {
+          return { lat: place.latitude, lon: place.longitude, label: [place.name, place.admin1, place.country].filter(Boolean).join(', ') };
+        }
+      }
+    } catch { /* tenta informar o erro abaixo */ }
+    throw new Error(`Não consegui localizar “${query}”. Confira a internet e tente informar cidade e estado. ${lastError}`);
   }
 
   async function searchPlaces(query: string) {
@@ -105,12 +122,27 @@ export default function HomePage() {
     try {
       const point = mapDestination || mapOrigin || (coordinates ? { lat: coordinates.latitude, lon: coordinates.longitude } : await geocodePlace(destination || origin));
       const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lat=${point.lat}&lon=${point.lon}&limit=8&lang=pt`;
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('A busca de locais está indisponível.');
-      const data = await response.json();
-      const found = (data.features || []).map((f: any, i: number) => ({ id: `${f.properties?.osm_id || i}`, name: f.properties?.name || f.properties?.street || 'Local sem nome', city: [f.properties?.city, f.properties?.state, f.properties?.country].filter(Boolean).join(', '), type: f.properties?.osm_value || f.properties?.type || 'Local' }));
+      let found: any[] = [];
+      let photonError = '';
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
+        if (!response.ok) photonError = `Photon respondeu HTTP ${response.status}.`;
+        else {
+          const data = await response.json();
+          found = (data.features || []).map((f: any, i: number) => ({ id: `${f.properties?.osm_id || i}`, name: f.properties?.name || f.properties?.street || 'Local sem nome', city: [f.properties?.city, f.properties?.state, f.properties?.country].filter(Boolean).join(', '), type: f.properties?.osm_value || f.properties?.type || 'Local' }));
+        }
+      } catch { photonError = 'O primeiro serviço de busca não respondeu.'; }
+      if (!found.length) {
+        try {
+          const fallback = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&q=${encodeURIComponent(query)}&viewbox=${point.lon-0.5},${point.lat+0.5},${point.lon+0.5},${point.lat-0.5}&bounded=0`, { signal: AbortSignal.timeout(12000), headers: { 'Accept-Language': 'pt-BR' } });
+          if (fallback.ok) {
+            const data = await fallback.json();
+            found = (data || []).map((item: any, i: number) => ({ id: String(item.place_id || i), name: item.name || item.display_name?.split(',')[0] || 'Local sem nome', city: item.display_name || '', type: item.type || item.class || 'Local' }));
+          }
+        } catch { /* mantém mensagem clara abaixo */ }
+      }
       setPlaces(found);
-      setPlacesStatus(found.length ? 'Resultados do OpenStreetMap/Photon. Confirme horários diretamente com o estabelecimento.' : 'Nenhum local encontrado para essa busca.');
+      setPlacesStatus(found.length ? 'Resultados de serviços OpenStreetMap. Confirme endereço e horários antes de sair.' : `Não foi possível encontrar locais agora. Verifique a internet e tente novamente. ${photonError}`);
     } catch (error: any) {
       setPlacesStatus(error?.message || 'Não foi possível buscar locais.');
     }
