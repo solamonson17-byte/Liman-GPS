@@ -54,6 +54,9 @@ export default function HomePage() {
   const [offline, setOffline] = useState(false);
   const [origin, setOrigin] = useState('Sant’Ana do Livramento');
   const [destination, setDestination] = useState('Gramado, RS');
+  const [destinationAddress, setDestinationAddress] = useState('');
+  const [destinationNeighborhood, setDestinationNeighborhood] = useState('');
+  const [destinationCity, setDestinationCity] = useState('');
   const [showRoutes, setShowRoutes] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
   const [question, setQuestion] = useState('');
@@ -308,7 +311,8 @@ export default function HomePage() {
   }
 
   async function calculateRoutes() {
-    if (!origin.trim() || !destination.trim()) {
+    const fullDestination = [destinationAddress, destinationNeighborhood, destinationCity].filter(Boolean).join(', ') || destination;
+    if (!origin.trim() || !fullDestination.trim()) {
       setRouteError('Informe a cidade de saída e o destino.');
       return;
     }
@@ -318,7 +322,7 @@ export default function HomePage() {
       const start = coordinates && origin === 'Minha localização atual'
         ? { lat: coordinates.latitude, lon: coordinates.longitude, label: 'Minha localização atual' }
         : await geocodePlace(origin);
-      const end = await geocodePlace(destination);
+      const end = await geocodePlace(fullDestination);
       const routePath = `${start.lon},${start.lat};${end.lon},${end.lat}`;
       const routeQuery = '?alternatives=3&overview=full&geometries=geojson&steps=true';
       const routeServers = [
@@ -364,6 +368,9 @@ export default function HomePage() {
       setSelectedRoute(options[0].id);
       setOrigin(start.label);
       setDestination(end.label);
+      setDestinationAddress('');
+      setDestinationNeighborhood('');
+      setDestinationCity('');
     } catch (error: any) {
       setRouteError(error?.message || 'Não foi possível calcular a rota.');
     } finally {
@@ -409,8 +416,13 @@ export default function HomePage() {
       <div className={styles.searchTitle}><div><span className={styles.eyebrow}>PLANEJE SUA VIAGEM</span><h1>Para onde vamos?</h1></div><button className={styles.saveButton} onClick={() => setSaved(!saved)}><Bookmark size={17} fill={saved ? 'currentColor' : 'none'}/>{saved ? 'Salvo' : 'Salvar'}</button></div>
       <div className={styles.fields}>
         <label><span>SAÍDA</span><div><MapPin size={17}/><input value={origin} onChange={e => setOrigin(e.target.value)} aria-label="Cidade de saída"/></div></label>
-        <button className={styles.swap} onClick={() => { setOrigin(destination); setDestination(origin); }} aria-label="Inverter origem e destino"><ArrowLeftRight size={18}/></button>
-        <label><span>DESTINO</span><div><Navigation size={17}/><input value={destination} onChange={e => setDestination(e.target.value)} aria-label="Destino"/></div></label>
+        <button className={styles.swap} onClick={() => { setOrigin(destination); setDestination(origin); setDestinationAddress(''); setDestinationNeighborhood(''); setDestinationCity(''); }} aria-label="Inverter origem e destino"><ArrowLeftRight size={18}/></button>
+        <label><span>DESTINO (LOCAL OU CIDADE)</span><div><Navigation size={17}/><input value={destination} onChange={e => setDestination(e.target.value)} aria-label="Destino" placeholder="Ex.: Gramado, RS"/></div></label>
+      </div>
+      <div className={styles.addressFields}>
+        <label><span>ENDEREÇO / NOME DO LOCAL</span><input value={destinationAddress} onChange={e => setDestinationAddress(e.target.value)} placeholder="Ex.: Atacadão ou Avenida João Goulart"/></label>
+        <label><span>BAIRRO</span><input value={destinationNeighborhood} onChange={e => setDestinationNeighborhood(e.target.value)} placeholder="Digite o bairro"/></label>
+        <label><span>CIDADE E ESTADO</span><input value={destinationCity} onChange={e => setDestinationCity(e.target.value)} placeholder="Ex.: Sant'Ana do Livramento, RS"/></label>
       </div>
       <button className={styles.primaryButton} onClick={calculateRoutes} disabled={routeLoading}><Route size={18}/>{routeLoading ? 'Calculando rota…' : 'Calcular rotas reais'}</button>{routeError && <p className={styles.errorText}>{routeError}</p>}
     </section>}
