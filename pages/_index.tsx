@@ -16,6 +16,7 @@ export default function HomePage() {
   const [routeError, setRouteError] = useState('');
   const [navigationStarted, setNavigationStarted] = useState(false);
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
+  const [lastAnnouncedStep, setLastAnnouncedStep] = useState(-1);
   const [navPosition, setNavPosition] = useState<{ latitude: number; longitude: number } | null>(null);
   const [weather, setWeather] = useState<any>(null);
   const [weatherStatus, setWeatherStatus] = useState('');
@@ -42,22 +43,19 @@ export default function HomePage() {
       setNavPosition({ latitude, longitude });
       const steps = chosen?.steps || [];
       if (!steps.length) return;
-      let nearestIndex = currentStepIndex;
-      let nearestDistance = Infinity;
-      for (let i = currentStepIndex; i < steps.length; i++) {
-        const loc = steps[i].location;
-        if (!loc) continue;
-        const distance = distanceMeters(latitude, longitude, loc[1], loc[0]);
-        if (distance < nearestDistance) { nearestDistance = distance; nearestIndex = i; }
+      const nextIndex = currentStepIndex + 1;
+      const nextStep = steps[nextIndex];
+      const loc = nextStep?.location;
+      if (!loc) return;
+      const distance = distanceMeters(latitude, longitude, loc[1], loc[0]);
+      if (distance < 350 && lastAnnouncedStep !== nextIndex) {
+        setLastAnnouncedStep(nextIndex);
+        if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(`${Math.round(distance)} metros. ${nextStep.instruction}`));
       }
-      if (nearestIndex > currentStepIndex && nearestDistance < 90) {
-        setCurrentStepIndex(nearestIndex);
-        const instruction = steps[nearestIndex].instruction;
-        if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(instruction));
-      }
+      if (distance < 35) setCurrentStepIndex(nextIndex);
     }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [navigationStarted, chosen, currentStepIndex]);
+  }, [navigationStarted, chosen, currentStepIndex, lastAnnouncedStep]);
 
   useEffect(() => {
     try {
@@ -347,6 +345,7 @@ export default function HomePage() {
   function startNavigation() {
     if (!chosen) { setRouteError('Calcule e escolha uma rota antes de começar.'); return; }
     setCurrentStepIndex(0);
+    setLastAnnouncedStep(0);
     setNavigationStarted(true);
     setRouteError('');
     const first = chosen.steps?.[0]?.instruction || 'Siga pela rota indicada.';
