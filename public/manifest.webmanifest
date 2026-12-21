@@ -1,0 +1,22 @@
+{
+  "id": "./",
+  "name": "Liman Travel AI",
+  "short_name": "Liman",
+  "description": "Mapas, rotas e ajuda para viagens em família.",
+  "lang": "pt-BR",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#f7f8fc",
+  "theme_color": "#2463d3",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
