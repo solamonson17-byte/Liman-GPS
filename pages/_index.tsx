@@ -310,7 +310,7 @@ export default function HomePage() {
         }
       }
       if (!data) throw new Error(`Não consegui calcular a rota. Confira sua internet, os nomes dos locais e tente novamente. (${lastRouteError})`);
-      const colors = ['#2563eb', '#16845b', '#a36b18'];
+      const colors = ['#7c3aed', '#9b70e8', '#c4a7f5'];
       const options = data.routes.map((r: any, i: number) => ({
         id: String(i),
         name: i === 0 ? 'Mais rápida' : `Alternativa ${i}`,
@@ -395,11 +395,11 @@ export default function HomePage() {
       <section className={styles.mapSection}>
         <div className={styles.mapTop}><span className={styles.demoPill}><span/> MAPA MUNDIAL · OPENSTREETMAP</span><button className={styles.mapTool}><Layers size={17}/> Camadas</button></div>
         <div className={styles.mapCanvas}>
-          <WorldMap origin={mapOrigin} destination={mapDestination} routes={routeOptions} selectedRoute={selectedRoute} userLocation={coordinates ? { lat: coordinates.latitude, lon: coordinates.longitude } : null}/>
+          <WorldMap origin={mapOrigin} destination={mapDestination} routes={routeOptions} selectedRoute={selectedRoute} userLocation={coordinates ? { lat: coordinates.latitude, lon: coordinates.longitude } : null} navigationStarted={navigationStarted} navPosition={navPosition ? { lat: navPosition.latitude, lon: navPosition.longitude } : null}/>
         </div>
         <div className={styles.mapActions}><button onClick={saveOfflineTrip} className={offline ? styles.offlineActive : ''}><Download size={16}/>{offline ? 'Roteiro salvo' : 'Salvar rota neste celular'}</button><button onClick={locateMe}><LocateFixed size={16}/>{coordinates ? 'Atualizar GPS' : 'Minha localização'}</button></div>
         <div className={styles.notice}><LocateFixed size={17}/><span>{locationStatus}{coordinates && ` Coordenadas: ${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}.`}</span></div>
-        {navigationStarted && <div className={styles.navigationPanel}><span className={styles.eyebrow}>NAVEGAÇÃO ATIVA</span><strong>{currentStep?.instruction || 'Siga pela rota indicada'}</strong><span>{currentStep ? `Próxima instrução · ${formatDistance(currentStep.distance)}` : 'Siga com atenção e respeite a sinalização.'}</span><button onClick={() => { setNavigationStarted(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }}>Encerrar navegação</button></div>}
+        {navigationStarted && <div className={styles.navigationPanel}><span className={styles.eyebrow}>NAVEGAÇÃO ATIVA</span><strong>{currentStep?.instruction || 'Siga pela rota indicada'}</strong><span>{currentStep ? `Manobra · ${formatDistance(currentStep.distance)}` : 'Siga com atenção e respeite a sinalização.'}</span><span className={styles.navigationDestination}>Destino: {destination} · {chosen?.distance || ''} da rota</span><button onClick={() => { setNavigationStarted(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }}>Encerrar navegação</button></div>}
       </section>
 
       <section className={styles.contentSection}>
