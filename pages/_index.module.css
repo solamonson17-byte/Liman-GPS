@@ -18,3 +18,12 @@
 .navigationMap .navigationPanel{margin-top:10px}
 .navigationMap .mapTop{background:#f3eaff}
 @media(max-width:520px){.mapTopActions{gap:6px}.mapTool{font-size:10px}.mapTop{padding:0 9px}}
+
+
+/* Campos rápidos para localizar o destino com endereço completo. */
+.addressFields{display:grid;grid-template-columns:1.3fr 1fr 1.2fr;gap:8px;margin:-4px 0 14px}
+.addressFields label{display:block;min-width:0}
+.addressFields label>span{display:block;font-size:9px;font-weight:700;letter-spacing:.7px;color:var(--muted-foreground);margin:0 0 6px 5px}
+.addressFields input{box-sizing:border-box;width:100%;height:42px;min-width:0;border:1px solid var(--border);border-radius:10px;padding:0 10px;background:var(--background);color:var(--foreground);font:500 11px var(--font-family-base);outline:none}
+.addressFields input:focus{border-color:var(--primary)}
+@media(max-width:520px){.addressFields{grid-template-columns:1fr;gap:9px}.addressFields input{height:44px;font-size:12px}}
