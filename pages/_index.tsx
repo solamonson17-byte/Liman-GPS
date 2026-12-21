@@ -8,29 +8,31 @@ import { postTravelAssistant } from '../endpoints/travel-assistant_POST.schema';
 
 
 function speakNavigation(message: string) {
-  if (!('speechSynthesis' in window)) return;
+  if (!('speechSynthesis' in window) || !message.trim()) return;
   const synth = window.speechSynthesis;
   synth.cancel();
   const utterance = new SpeechSynthesisUtterance(message);
   utterance.lang = 'pt-BR';
-  utterance.pitch = 1.08;
-  utterance.rate = 0.96;
+  utterance.pitch = 1.12;
+  utterance.rate = 0.9;
   utterance.volume = 1;
   let spoken = false;
   const speakOnce = () => {
     if (spoken) return;
+    const voices = synth.getVoices();
+    if (!voices.length) return;
     spoken = true;
     synth.removeEventListener('voiceschanged', speakOnce);
-    const voices = synth.getVoices();
-    const portuguese = voices.filter(voice => /^pt[-_]BR$/i.test(voice.lang));
-    const femaleVoice = portuguese.find(voice => /female|luciana|francisca|maria|camila|fernanda|bruna|vitoria|vitória|sofia|helena/i.test(voice.name));
-    utterance.voice = femaleVoice || portuguese[0] || null;
+    const portuguese = voices.filter(voice => /^pt[-_]BR/i.test(voice.lang));
+    const femaleVoice = portuguese.find(voice => /female|femin|mulher|luciana|francisca|maria|camila|fernanda|bruna|vit[oó]ria|sofia|helena|pt-br-x-afs/i.test(voice.name));
+    const brazilianDefault = portuguese.find(voice => /google.*portugu[eê]s.*brasil|portugu[eê]s.*brasil/i.test(voice.name));
+    utterance.voice = femaleVoice || brazilianDefault || portuguese.find(voice => voice.default) || portuguese[0] || null;
     synth.speak(utterance);
   };
-  if (synth.getVoices().length) speakOnce();
-  else {
-    synth.addEventListener('voiceschanged', speakOnce, { once: true });
-    window.setTimeout(speakOnce, 1500);
+  speakOnce();
+  if (!spoken) {
+    synth.addEventListener('voiceschanged', speakOnce);
+    window.setTimeout(speakOnce, 3500);
   }
 }
 
@@ -57,6 +59,10 @@ export default function HomePage() {
   const [destinationAddress, setDestinationAddress] = useState('');
   const [destinationNeighborhood, setDestinationNeighborhood] = useState('');
   const [destinationCity, setDestinationCity] = useState('');
+  const [destinationSearch, setDestinationSearch] = useState('');
+  const [destinationResults, setDestinationResults] = useState<any[]>([]);
+  const [destinationSearchStatus, setDestinationSearchStatus] = useState('');
+  const [selectedPlace, setSelectedPlace] = useState<any>(null);
   const [showRoutes, setShowRoutes] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
   const [question, setQuestion] = useState('');
@@ -182,6 +188,38 @@ export default function HomePage() {
       }
     } catch { /* tenta informar o erro abaixo */ }
     throw new Error(`Não consegui localizar “${query}”. Tente incluir bairro, cidade, estado ou país. ${lastError}`);
+  }
+
+  async function searchWorldPlaces() {
+    const query = destinationSearch.trim();
+    if (!query) {
+      setDestinationSearchStatus('Digite o nome de uma avenida, rua, endereço ou lugar.');
+      setDestinationResults([]);
+      return;
+    }
+    setDestinationSearchStatus('Pesquisando lugares no mundo todo…');
+    setDestinationResults([]);
+    try {
+      const response = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=10&lang=pt`, { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error(`O serviço de busca respondeu HTTP ${response.status}.`);
+      const data = await response.json();
+      const results = (data.features || []).map((feature: any, index: number) => {
+        const [lon, lat] = feature.geometry?.coordinates || [];
+        const p = feature.properties || {};
+        return {
+          id: String(p.osm_id || index),
+          lat, lon,
+          name: p.name || p.street || p.locality || query,
+          address: [p.street, p.housenumber, p.district, p.city || p.locality, p.state, p.country].filter(Boolean).join(', '),
+          label: [p.name || p.street || p.locality || query, p.district, p.city || p.locality, p.state, p.country].filter(Boolean).join(', '),
+          type: p.osm_value || p.type || 'Lugar'
+        };
+      }).filter((item: any) => Number.isFinite(item.lat) && Number.isFinite(item.lon));
+      setDestinationResults(results);
+      setDestinationSearchStatus(results.length ? 'Escolha o lugar correto na lista.' : 'Nenhum resultado encontrado. Tente acrescentar cidade, estado ou país.');
+    } catch (error: any) {
+      setDestinationSearchStatus(error?.message || 'Não consegui pesquisar agora. Confira a internet e tente novamente.');
+    }
   }
 
   async function searchPlaces(query: string) {
@@ -322,7 +360,9 @@ export default function HomePage() {
       const start = coordinates && origin === 'Minha localização atual'
         ? { lat: coordinates.latitude, lon: coordinates.longitude, label: 'Minha localização atual' }
         : await geocodePlace(origin);
-      const end = await geocodePlace(fullDestination);
+      const end = selectedPlace && (selectedPlace.label === destination || selectedPlace.name === destination)
+        ? selectedPlace
+        : await geocodePlace(fullDestination);
       const routePath = `${start.lon},${start.lat};${end.lon},${end.lat}`;
       const routeQuery = '?alternatives=3&overview=full&geometries=geojson&steps=true';
       const routeServers = [
@@ -364,6 +404,7 @@ export default function HomePage() {
       setNavPosition(null);
       setMapOrigin(start);
       setMapDestination(end);
+      setSelectedPlace(end);
       setRouteOptions(options);
       setSelectedRoute(options[0].id);
       setOrigin(start.label);
@@ -371,6 +412,9 @@ export default function HomePage() {
       setDestinationAddress('');
       setDestinationNeighborhood('');
       setDestinationCity('');
+      setDestinationSearch('');
+      setDestinationResults([]);
+      setDestinationSearchStatus('');
     } catch (error: any) {
       setRouteError(error?.message || 'Não foi possível calcular a rota.');
     } finally {
@@ -417,8 +461,14 @@ export default function HomePage() {
       <div className={styles.fields}>
         <label><span>SAÍDA</span><div><MapPin size={17}/><input value={origin} onChange={e => setOrigin(e.target.value)} aria-label="Cidade de saída"/></div></label>
         <button className={styles.swap} onClick={() => { setOrigin(destination); setDestination(origin); setDestinationAddress(''); setDestinationNeighborhood(''); setDestinationCity(''); }} aria-label="Inverter origem e destino"><ArrowLeftRight size={18}/></button>
-        <label><span>DESTINO (LOCAL OU CIDADE)</span><div><Navigation size={17}/><input value={destination} onChange={e => setDestination(e.target.value)} aria-label="Destino" placeholder="Ex.: Gramado, RS"/></div></label>
+        <label><span>DESTINO (LOCAL OU CIDADE)</span><div><Navigation size={17}/><input value={destination} onChange={e => { setDestination(e.target.value); setSelectedPlace(null); }} aria-label="Destino" placeholder="Ex.: Gramado, RS"/></div></label>
       </div>
+      <div className={styles.worldSearch}>
+        <label><span>BUSCAR QUALQUER LUGAR NO MUNDO</span><div className={styles.worldSearchInput}><Search size={18}/><input value={destinationSearch} onChange={e => setDestinationSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); searchWorldPlaces(); } }} placeholder="Avenida, rua, número, comércio ou ponto turístico…"/></div></label>
+        <button type="button" onClick={searchWorldPlaces} disabled={!destinationSearch.trim()}><Search size={16}/> Pesquisar</button>
+      </div>
+      {destinationSearchStatus && <p className={styles.disclaimer}>{destinationSearchStatus}</p>}
+      {destinationResults.length > 0 && <div className={styles.destinationResults}>{destinationResults.map((place: any) => <button type="button" key={place.id} onClick={() => { setSelectedPlace(place); setDestination(place.label); setDestinationAddress(''); setDestinationNeighborhood(''); setDestinationCity(''); setDestinationResults([]); setDestinationSearchStatus('Destino selecionado. Agora toque em “Calcular rotas reais”.'); }}><MapPin size={17}/><span><strong>{place.name}</strong><small>{place.address || place.label}</small></span><ChevronRight size={16}/></button>)}</div>}
       <div className={styles.addressFields}>
         <label><span>ENDEREÇO / NOME DO LOCAL</span><input value={destinationAddress} onChange={e => setDestinationAddress(e.target.value)} placeholder="Ex.: Atacadão ou Avenida João Goulart"/></label>
         <label><span>BAIRRO</span><input value={destinationNeighborhood} onChange={e => setDestinationNeighborhood(e.target.value)} placeholder="Digite o bairro"/></label>
