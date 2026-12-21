@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Geolocation } from '@capacitor/geolocation';
+import { Capacitor } from '@capacitor/core';
 import { MapPin, Navigation, Search, Menu, Layers, CloudLightning, Construction, AlertTriangle, Compass, MessageCircle, Download, Clock3, Route, Sparkles, ChevronRight, ArrowLeftRight, LocateFixed, ShieldCheck, X, Send, Bookmark, CarFront, Mountain, Hotel, Fuel } from 'lucide-react';
 import styles from './_index.module.css';
 import WorldMap from '../components/WorldMap';
@@ -47,30 +49,44 @@ export default function HomePage() {
     } catch { /* ignora dados locais inválidos */ }
   }, []);
 
-  function locateMe() {
-    if (!('geolocation' in navigator)) {
-      setLocationStatus('Este aparelho não disponibilizou o serviço de localização.');
-      return;
-    }
+  async function locateMe() {
     setLocationStatus('Solicitando permissão de localização…');
-    navigator.geolocation.getCurrentPosition(
-      position => {
+    try {
+      if (Capacitor.isNativePlatform()) {
+        let permissions = await Geolocation.checkPermissions();
+        if (permissions.location !== 'granted' && permissions.coarseLocation !== 'granted') {
+          permissions = await Geolocation.requestPermissions();
+        }
+        if (permissions.location !== 'granted' && permissions.coarseLocation !== 'granted') {
+          throw new Error('Permissão negada. Abra as configurações do celular e permita a localização para o Liman Travel AI.');
+        }
+        const position = await Geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 25000 });
         const { latitude, longitude, accuracy } = position.coords;
-        setCoordinates({ latitude, longitude, accuracy });
+        setCoordinates({ latitude, longitude, accuracy: accuracy || 0 });
         setMapOrigin({ lat: latitude, lon: longitude, label: 'Minha localização atual' });
         setOrigin('Minha localização atual');
-        setLocationStatus(`GPS localizado · precisão aproximada de ${Math.round(accuracy)} m.`);
-      },
-      error => {
-        const message = error.code === 1
+        setLocationStatus(`GPS localizado · precisão aproximada de ${Math.round(accuracy || 0)} m.`);
+        return;
+      }
+      if (!navigator.geolocation) throw new Error('Este aparelho ou navegador não disponibilizou o GPS.');
+      navigator.geolocation.getCurrentPosition(
+        position => {
+          const { latitude, longitude, accuracy } = position.coords;
+          setCoordinates({ latitude, longitude, accuracy });
+          setMapOrigin({ lat: latitude, lon: longitude, label: 'Minha localização atual' });
+          setOrigin('Minha localização atual');
+          setLocationStatus(`GPS localizado · precisão aproximada de ${Math.round(accuracy)} m.`);
+        },
+        error => setLocationStatus(error.code === 1
           ? 'Permissão negada. Ative a localização nas configurações do celular para usar o GPS.'
           : error.code === 2
             ? 'Não foi possível encontrar a posição. Verifique se o GPS está ligado.'
-            : 'A localização demorou demais. Tente novamente em um local com melhor sinal.';
-        setLocationStatus(message);
-      },
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 }
-    );
+            : 'A localização demorou demais. Tente novamente em um local com melhor sinal.'),
+        { enableHighAccuracy: true, timeout: 25000, maximumAge: 10000 }
+      );
+    } catch (error: any) {
+      setLocationStatus(error?.message || 'Não foi possível acessar o GPS. Confira as permissões do aplicativo.');
+    }
   }
 
   async function geocodePlace(query: string) {
@@ -140,10 +156,26 @@ export default function HomePage() {
         ? { lat: coordinates.latitude, lon: coordinates.longitude, label: 'Minha localização atual' }
         : await geocodePlace(origin);
       const end = await geocodePlace(destination);
-      const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${start.lon},${start.lat};${end.lon},${end.lat}?alternatives=3&overview=full&geometries=geojson`);
-      if (!response.ok) throw new Error('O serviço de rotas está indisponível agora.');
-      const data = await response.json();
-      if (data.code !== 'Ok' || !data.routes?.length) throw new Error('Não foi possível calcular uma rota entre esses locais.');
+      const routePath = `${start.lon},${start.lat};${end.lon},${end.lat}`;
+      const routeQuery = '?alternatives=3&overview=full&geometries=geojson&steps=true';
+      const routeServers = [
+        `https://router.project-osrm.org/route/v1/driving/${routePath}${routeQuery}`,
+        `https://routing.openstreetmap.de/routed-car/route/v1/driving/${routePath}${routeQuery}`
+      ];
+      let data: any = null;
+      let lastRouteError = '';
+      for (const url of routeServers) {
+        try {
+          const response = await fetch(url, { signal: AbortSignal.timeout(18000) });
+          if (!response.ok) { lastRouteError = `Servidor respondeu HTTP ${response.status}`; continue; }
+          const candidate = await response.json();
+          if (candidate.code === 'Ok' && candidate.routes?.length) { data = candidate; break; }
+          lastRouteError = candidate.message || candidate.code || 'Nenhuma rota encontrada';
+        } catch (err: any) {
+          lastRouteError = err?.name === 'TimeoutError' ? 'O servidor de rotas demorou demais.' : 'Falha de conexão com o servidor de rotas.';
+        }
+      }
+      if (!data) throw new Error(`Não consegui calcular a rota. Confira sua internet, os nomes dos locais e tente novamente. (${lastRouteError})`);
       const colors = ['#2563eb', '#16845b', '#a36b18'];
       const options = data.routes.map((r: any, i: number) => ({
         id: String(i),
