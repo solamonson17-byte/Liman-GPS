@@ -164,10 +164,13 @@ export default function HomePage() {
     try {
       const point = mapDestination || await geocodePlace(destination);
       const url = `https://api.open-meteo.com/v1/forecast?latitude=${point.lat}&longitude=${point.lon}&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&timezone=auto`;
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('Serviço de clima indisponível.');
+      const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
+      if (!response.ok) throw new Error(`O serviço de clima respondeu HTTP ${response.status}.`);
       const data = await response.json();
       const c = data.current;
+      if (!c || typeof c.temperature_2m !== 'number' || typeof c.weather_code !== 'number') {
+        throw new Error('O serviço de clima não retornou condições atuais válidas.');
+      }
       const descriptions: Record<number,string> = {0:'Céu limpo',1:'Predominantemente limpo',2:'Parcialmente nublado',3:'Nublado',45:'Neblina',48:'Neblina com geada',51:'Garoa fraca',53:'Garoa moderada',55:'Garoa forte',61:'Chuva fraca',63:'Chuva moderada',65:'Chuva forte',71:'Neve fraca',73:'Neve moderada',75:'Neve forte',80:'Pancadas de chuva',81:'Pancadas moderadas',82:'Pancadas fortes',95:'Trovoadas',96:'Trovoadas com granizo',99:'Trovoadas fortes'};
       setWeather({ temperature: c.temperature_2m, humidity: c.relative_humidity_2m, precipitation: c.precipitation, wind: c.wind_speed_10m, description: descriptions[c.weather_code] || 'Condição variável', time: c.time, place: point.label || destination });
       setWeatherStatus('Fonte: Open-Meteo · condições atuais, não é alerta oficial.');
