@@ -1,48 +1,61 @@
 import React, { useEffect } from "react";
-import { CircleMarker, MapContainer, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
+import { CircleMarker, MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from "react-leaflet";
+import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
 type Point = { lat: number; lon: number; label?: string };
 type Route = { id: string; geometry: { coordinates: [number, number][] }; color?: string };
 
-function Recenter({ point }: { point: Point | null }) {
+function Recenter({ point, active }: { point: Point | null; active: boolean }) {
   const map = useMap();
   useEffect(() => {
-    if (point) map.flyTo([point.lat, point.lon], 11, { duration: 0.8 });
+    if (point && !active) map.flyTo([point.lat, point.lon], 11, { duration: 0.8 });
+  }, [point?.lat, point?.lon, active, map]);
+  return null;
+}
+
+function FollowNavigation({ point }: { point: Point | null }) {
+  const map = useMap();
+  useEffect(() => {
+    if (point) map.setView([point.lat, point.lon], 17, { animate: true });
   }, [point?.lat, point?.lon, map]);
   return null;
 }
 
 export default function WorldMap({
-  origin, destination, routes, selectedRoute, userLocation
+  origin, destination, routes, selectedRoute, userLocation, navigationStarted, navPosition
 }: {
   origin: Point | null;
   destination: Point | null;
   routes: Route[];
   selectedRoute: string;
   userLocation: Point | null;
+  navigationStarted: boolean;
+  navPosition: Point | null;
 }) {
   const center: [number, number] = origin
     ? [origin.lat, origin.lon]
     : userLocation ? [userLocation.lat, userLocation.lon] : [-14.235, -51.9253];
 
   return (
-    <MapContainer center={center} zoom={origin ? 8 : 4} scrollWheelZoom={true} style={{ height: "340px", width: "100%" }}>
+    <MapContainer center={center} zoom={origin ? 8 : 4} scrollWheelZoom={true} style={{ height: navigationStarted ? "62vh" : "340px", minHeight: navigationStarted ? "420px" : "300px", width: "100%" }}>
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
-      <Recenter point={origin || userLocation} />
+      <Recenter point={origin || userLocation} active={navigationStarted} />
+      {navigationStarted && <FollowNavigation point={navPosition || userLocation} />}
       {routes.map(route => (
         <Polyline
           key={route.id}
           positions={route.geometry.coordinates.map(([lon, lat]) => [lat, lon] as [number, number])}
-          pathOptions={{ color: route.id === selectedRoute ? "#2563eb" : "#91a4b8", weight: route.id === selectedRoute ? 6 : 3, opacity: route.id === selectedRoute ? 0.95 : 0.55 }}
+          pathOptions={{ color: route.id === selectedRoute ? "#7c3aed" : "#b7a8cc", weight: route.id === selectedRoute ? 6 : 3, opacity: route.id === selectedRoute ? 0.95 : 0.55 }}
         />
       ))}
       {origin && <CircleMarker center={[origin.lat, origin.lon]} radius={9} pathOptions={{ color: "#fff", weight: 3, fillColor: "#16845b", fillOpacity: 1 }}><Popup>{origin.label || "Saída"}</Popup></CircleMarker>}
       {destination && <CircleMarker center={[destination.lat, destination.lon]} radius={9} pathOptions={{ color: "#fff", weight: 3, fillColor: "#d94841", fillOpacity: 1 }}><Popup>{destination.label || "Destino"}</Popup></CircleMarker>}
-      {userLocation && <CircleMarker center={[userLocation.lat, userLocation.lon]} radius={7} pathOptions={{ color: "#fff", weight: 3, fillColor: "#2563eb", fillOpacity: 1 }}><Popup>Localização deste celular</Popup></CircleMarker>}
+      {userLocation && !navigationStarted && <CircleMarker center={[userLocation.lat, userLocation.lon]} radius={7} pathOptions={{ color: "#fff", weight: 3, fillColor: "#7c3aed", fillOpacity: 1 }}><Popup>Localização deste celular</Popup></CircleMarker>}
+      {navigationStarted && navPosition && <Marker position={[navPosition.lat, navPosition.lon]} icon={L.divIcon({ className: "", html: '<div style="width:38px;height:38px;border-radius:50%;background:#fff;box-shadow:0 2px 12px #32145b66;display:grid;place-items:center;border:2px solid #7c3aed"><div style="width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:23px solid #7c3aed"></div></div>', iconSize: [42, 42], iconAnchor: [21, 21] })}><Popup>Você está aqui</Popup></Marker>}
     </MapContainer>
   );
 }
