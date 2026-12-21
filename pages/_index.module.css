@@ -5,3 +5,16 @@
 .navigationDestination{font-weight:700;color:#7041b8!important}
 .mapSection:has(.navigationPanel) .mapCanvas{height:62vh;min-height:420px}
 .mapSection:has(.navigationPanel) .mapTop{background:#f3eaff}
+
+/* Navegação em modo GPS: mantém o mapa visível e permite alternar tela cheia. */
+.mapTopActions{display:flex;align-items:center;gap:12px}
+.mapTool{white-space:nowrap}
+.mapFullscreen{position:fixed!important;inset:0!important;z-index:50!important;margin:0!important;width:100vw!important;height:100dvh!important;max-width:none!important;border:0!important;border-radius:0!important;display:flex!important;flex-direction:column!important;background:#e8eee9!important}
+.mapFullscreen .mapTop{flex:none;height:56px;background:var(--surface);z-index:3}
+.mapFullscreen .mapCanvas{height:auto!important;min-height:0!important;flex:1}
+.mapFullscreen .mapActions,.mapFullscreen .notice{display:none!important}
+.mapFullscreen .navigationPanel{position:absolute;left:12px;right:12px;bottom:14px;z-index:5;margin:0;box-shadow:0 5px 22px #21143b33}
+.navigationMap .mapCanvas{height:62vh;min-height:420px}
+.navigationMap .navigationPanel{margin-top:10px}
+.navigationMap .mapTop{background:#f3eaff}
+@media(max-width:520px){.mapTopActions{gap:6px}.mapTool{font-size:10px}.mapTop{padding:0 9px}}
