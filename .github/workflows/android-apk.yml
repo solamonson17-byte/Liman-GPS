@@ -46,6 +46,26 @@ jobs:
       - name: Criar projeto Android
         run: npx cap add android
 
+      - name: Declarar permissões de localização no Android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          manifest = path.read_text()
+          permissions = [
+              '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+              '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+          ]
+          missing = [item for item in permissions if item not in manifest]
+          if missing:
+              marker = "    <application"
+              if marker not in manifest:
+                  raise SystemExit("Não encontrei a tag application no AndroidManifest.xml")
+              manifest = manifest.replace(marker, "\\n".join(missing) + "\\n" + marker, 1)
+              path.write_text(manifest)
+          print("Permissões de localização conferidas no AndroidManifest.xml")
+          PY
+
       - name: Sincronizar app nativo
         run: npx cap sync android
 
