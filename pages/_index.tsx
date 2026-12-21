@@ -1,33 +1,51 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { MapPin, Navigation, Search, Menu, Layers, CloudLightning, Construction, AlertTriangle, Compass, MessageCircle, Download, Clock3, Route, Sparkles, ChevronRight, ArrowLeftRight, LocateFixed, ShieldCheck, X, Send, Bookmark, CarFront, Mountain, Hotel, Fuel } from 'lucide-react';
 import styles from './_index.module.css';
-
-const routes = [
-  { id: 'fast', name: 'Mais rápida', time: '2 h 48 min', distance: '238 km', detail: 'Via BR-158', tag: 'Recomendada', color: '#2563eb' },
-  { id: 'safe', name: 'Alternativa', time: '3 h 12 min', distance: '261 km', detail: 'Menos trechos urbanos', tag: 'Mais tranquila', color: '#16845b' },
-  { id: 'scenic', name: 'Cênica', time: '3 h 35 min', distance: '279 km', detail: 'Passa por cidades históricas', tag: 'Mais bonita', color: '#a36b18' },
-];
-
-const alerts = [
-  { icon: CloudLightning, title: 'Chuva forte', place: 'Região de exemplo · km 84', time: 'Atualizado há 12 min', kind: 'warning', source: 'Demonstração' },
-  { icon: Construction, title: 'Obra na pista', place: 'Trecho de exemplo · km 126', time: 'Atualizado há 28 min', kind: 'info', source: 'Demonstração' },
-  { icon: AlertTriangle, title: 'Buraco reportado', place: 'Trecho de exemplo · km 173', time: 'Relato ilustrativo', kind: 'danger', source: 'Relato comunitário simulado' },
-];
+import WorldMap from '../components/WorldMap';
+import { postTravelAssistant } from '../endpoints/travel-assistant_POST.schema';
 
 export default function HomePage() {
   const [tab, setTab] = useState('mapa');
-  const [selectedRoute, setSelectedRoute] = useState('fast');
+  const [selectedRoute, setSelectedRoute] = useState('');
+  const [routeOptions, setRouteOptions] = useState<any[]>([]);
+  const [mapOrigin, setMapOrigin] = useState<any>(null);
+  const [mapDestination, setMapDestination] = useState<any>(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+  const [routeError, setRouteError] = useState('');
+  const [weather, setWeather] = useState<any>(null);
+  const [weatherStatus, setWeatherStatus] = useState('');
+  const [places, setPlaces] = useState<any[]>([]);
+  const [placesStatus, setPlacesStatus] = useState('');
+  const [offline, setOffline] = useState(false);
   const [origin, setOrigin] = useState('Sant’Ana do Livramento');
   const [destination, setDestination] = useState('Gramado, RS');
   const [showRoutes, setShowRoutes] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
   const [question, setQuestion] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
   const [messages, setMessages] = useState([{ from: 'ai', text: 'Olá! Sou sua guia de viagem. Posso ajudar com destinos, atrações e planejamento do roteiro. Os dados desta demonstração ainda não são informações ao vivo.' }]);
   const [saved, setSaved] = useState(false);
-  const [offline, setOffline] = useState(false);
   const [locationStatus, setLocationStatus] = useState('Toque em “Minha localização” para permitir o acesso ao GPS.');
   const [coordinates, setCoordinates] = useState<{ latitude: number; longitude: number; accuracy: number } | null>(null);
-  const chosen = useMemo(() => routes.find(r => r.id === selectedRoute) || routes[0], [selectedRoute]);
+  const chosen = useMemo(() => routeOptions.find(r => r.id === selectedRoute) || routeOptions[0] || null, [routeOptions, selectedRoute]);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('liman-travel-saved-trip');
+      if (!raw) return;
+      const trip = JSON.parse(raw);
+      if (trip?.route?.geometry && trip?.mapOrigin && trip?.mapDestination) {
+        setOrigin(trip.origin || '');
+        setDestination(trip.destination || '');
+        setMapOrigin(trip.mapOrigin);
+        setMapDestination(trip.mapDestination);
+        setRouteOptions([trip.route]);
+        setSelectedRoute(trip.route.id);
+        setOffline(true);
+        setLocationStatus('Roteiro salvo carregado. Sem internet, a linha e os dados salvos ficam disponíveis; os mapas-base ainda precisam de conexão.');
+      }
+    } catch { /* ignora dados locais inválidos */ }
+  }, []);
 
   function locateMe() {
     if (!('geolocation' in navigator)) {
@@ -39,6 +57,7 @@ export default function HomePage() {
       position => {
         const { latitude, longitude, accuracy } = position.coords;
         setCoordinates({ latitude, longitude, accuracy });
+        setMapOrigin({ lat: latitude, lon: longitude, label: 'Minha localização atual' });
         setOrigin('Minha localização atual');
         setLocationStatus(`GPS localizado · precisão aproximada de ${Math.round(accuracy)} m.`);
       },
@@ -54,10 +73,116 @@ export default function HomePage() {
     );
   }
 
-  function askAI(text = question) {
-    const clean = text.trim(); if (!clean) return;
-    setMessages(old => [...old, { from: 'user', text: clean }, { from: 'ai', text: 'Posso ajudar a pesquisar atrações, paradas e informações turísticas desse roteiro. Nesta versão inicial, as respostas e os alertas são demonstrativos; quando conectarmos os serviços de mapas, clima e IA, vou mostrar também a fonte e o horário de atualização.' }]);
+  async function geocodePlace(query: string) {
+    const response = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=1&lang=pt`);
+    if (!response.ok) throw new Error('O serviço de busca de lugares está indisponível.');
+    const data = await response.json();
+    const feature = data.features?.[0];
+    if (!feature?.geometry?.coordinates) throw new Error(`Não encontrei “${query}”. Tente incluir cidade e país.`);
+    const [lon, lat] = feature.geometry.coordinates;
+    return { lat, lon, label: feature.properties?.name || query };
+  }
+
+  async function searchPlaces(query: string) {
+    setPlacesStatus('Buscando locais…');
+    setPlaces([]);
+    try {
+      const point = mapDestination || mapOrigin || (coordinates ? { lat: coordinates.latitude, lon: coordinates.longitude } : await geocodePlace(destination || origin));
+      const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lat=${point.lat}&lon=${point.lon}&limit=8&lang=pt`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('A busca de locais está indisponível.');
+      const data = await response.json();
+      const found = (data.features || []).map((f: any, i: number) => ({ id: `${f.properties?.osm_id || i}`, name: f.properties?.name || f.properties?.street || 'Local sem nome', city: [f.properties?.city, f.properties?.state, f.properties?.country].filter(Boolean).join(', '), type: f.properties?.osm_value || f.properties?.type || 'Local' }));
+      setPlaces(found);
+      setPlacesStatus(found.length ? 'Resultados do OpenStreetMap/Photon. Confirme horários diretamente com o estabelecimento.' : 'Nenhum local encontrado para essa busca.');
+    } catch (error: any) {
+      setPlacesStatus(error?.message || 'Não foi possível buscar locais.');
+    }
+  }
+
+  function saveOfflineTrip() {
+    if (!chosen || !mapOrigin || !mapDestination) {
+      setRouteError('Calcule uma rota antes de salvar para uso offline.');
+      return;
+    }
+    const snapshot = { savedAt: new Date().toISOString(), origin, destination, mapOrigin, mapDestination, route: chosen };
+    localStorage.setItem('liman-travel-saved-trip', JSON.stringify(snapshot));
+    setOffline(true);
+    setLocationStatus('Roteiro salvo neste celular. O mapa-base ainda precisa de internet.');
+  }
+
+  async function loadWeather() {
+    setWeatherStatus('Consultando condições atuais…');
+    try {
+      const point = mapDestination || await geocodePlace(destination);
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${point.lat}&longitude=${point.lon}&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&timezone=auto`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('Serviço de clima indisponível.');
+      const data = await response.json();
+      const c = data.current;
+      const descriptions: Record<number,string> = {0:'Céu limpo',1:'Predominantemente limpo',2:'Parcialmente nublado',3:'Nublado',45:'Neblina',48:'Neblina com geada',51:'Garoa fraca',53:'Garoa moderada',55:'Garoa forte',61:'Chuva fraca',63:'Chuva moderada',65:'Chuva forte',71:'Neve fraca',73:'Neve moderada',75:'Neve forte',80:'Pancadas de chuva',81:'Pancadas moderadas',82:'Pancadas fortes',95:'Trovoadas',96:'Trovoadas com granizo',99:'Trovoadas fortes'};
+      setWeather({ temperature: c.temperature_2m, humidity: c.relative_humidity_2m, precipitation: c.precipitation, wind: c.wind_speed_10m, description: descriptions[c.weather_code] || 'Condição variável', time: c.time, place: point.label || destination });
+      setWeatherStatus('Fonte: Open-Meteo · condições atuais, não é alerta oficial.');
+    } catch (error: any) {
+      setWeatherStatus(error?.message || 'Não foi possível consultar o clima.');
+    }
+  }
+
+  async function calculateRoutes() {
+    if (!origin.trim() || !destination.trim()) {
+      setRouteError('Informe a cidade de saída e o destino.');
+      return;
+    }
+    setRouteLoading(true);
+    setRouteError('');
+    try {
+      const start = coordinates && origin === 'Minha localização atual'
+        ? { lat: coordinates.latitude, lon: coordinates.longitude, label: 'Minha localização atual' }
+        : await geocodePlace(origin);
+      const end = await geocodePlace(destination);
+      const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${start.lon},${start.lat};${end.lon},${end.lat}?alternatives=3&overview=full&geometries=geojson`);
+      if (!response.ok) throw new Error('O serviço de rotas está indisponível agora.');
+      const data = await response.json();
+      if (data.code !== 'Ok' || !data.routes?.length) throw new Error('Não foi possível calcular uma rota entre esses locais.');
+      const colors = ['#2563eb', '#16845b', '#a36b18'];
+      const options = data.routes.map((r: any, i: number) => ({
+        id: String(i),
+        name: i === 0 ? 'Mais rápida' : `Alternativa ${i}`,
+        time: r.duration < 3600 ? `${Math.round(r.duration / 60)} min` : `${Math.floor(r.duration / 3600)} h ${Math.round((r.duration % 3600) / 60)} min`,
+        distance: r.distance >= 1000 ? `${(r.distance / 1000).toFixed(1).replace('.', ',')} km` : `${Math.round(r.distance)} m`,
+        detail: i === 0 ? 'Rota calculada pela rede viária' : 'Trajeto alternativo calculado',
+        tag: i === 0 ? 'Sugestão do roteador' : 'Alternativa disponível',
+        color: colors[i % colors.length],
+        geometry: r.geometry
+      }));
+      setMapOrigin(start);
+      setMapDestination(end);
+      setRouteOptions(options);
+      setSelectedRoute(options[0].id);
+      setOrigin(start.label);
+      setDestination(end.label);
+    } catch (error: any) {
+      setRouteError(error?.message || 'Não foi possível calcular a rota.');
+    } finally {
+      setRouteLoading(false);
+    }
+  }
+
+  async function askAI(text = question) {
+    const clean = text.trim(); if (!clean || aiLoading) return;
+    const history = messages.slice(-8).map(m => ({ role: m.from === 'ai' ? 'assistant' as const : 'user' as const, content: m.text }));
+    const context = `Saída: ${origin}. Destino: ${destination}. ${chosen ? `Rota escolhida: ${chosen.name}, ${chosen.distance}, ${chosen.time}.` : 'Ainda não há rota calculada.'}`;
+    setMessages(old => [...old, { from: 'user', text: clean }]);
     setQuestion('');
+    setAiLoading(true);
+    try {
+      const result = await postTravelAssistant({ question: clean, context, history });
+      setMessages(old => [...old, { from: 'ai', text: result.answer }]);
+    } catch (error: any) {
+      setMessages(old => [...old, { from: 'ai', text: error?.message || 'Não consegui responder agora. Tente novamente.' }]);
+    } finally {
+      setAiLoading(false);
+    }
   }
 
   return <main className={styles.app}>
@@ -73,7 +198,7 @@ export default function HomePage() {
         <button className={styles.swap} onClick={() => { setOrigin(destination); setDestination(origin); }} aria-label="Inverter origem e destino"><ArrowLeftRight size={18}/></button>
         <label><span>DESTINO</span><div><Navigation size={17}/><input value={destination} onChange={e => setDestination(e.target.value)} aria-label="Destino"/></div></label>
       </div>
-      <button className={styles.primaryButton} onClick={() => setShowRoutes(true)}><Route size={18}/> Comparar rotas</button>
+      <button className={styles.primaryButton} onClick={calculateRoutes} disabled={routeLoading}><Route size={18}/>{routeLoading ? 'Calculando rota…' : 'Calcular rotas reais'}</button>{routeError && <p className={styles.errorText}>{routeError}</p>}
     </section>
 
     <nav className={styles.tabs}>
@@ -84,46 +209,36 @@ export default function HomePage() {
 
     {tab === 'mapa' && <>
       <section className={styles.mapSection}>
-        <div className={styles.mapTop}><span className={styles.demoPill}><span/> MAPA DE DEMONSTRAÇÃO</span><button className={styles.mapTool}><Layers size={17}/> Camadas</button></div>
+        <div className={styles.mapTop}><span className={styles.demoPill}><span/> MAPA MUNDIAL · OPENSTREETMAP</span><button className={styles.mapTool}><Layers size={17}/> Camadas</button></div>
         <div className={styles.mapCanvas}>
-          <div className={styles.mapGrid}/><div className={styles.river}/><div className={styles.park} />
-          <svg className={styles.routeSvg} viewBox="0 0 700 390" preserveAspectRatio="none" aria-label="Ilustração de rotas de exemplo">
-            <path d="M72 302 C145 280 170 220 255 238 S365 180 425 196 S540 100 632 92" fill="none" stroke="#fff" strokeWidth="13" strokeLinecap="round"/>
-            <path d="M72 302 C145 280 170 220 255 238 S365 180 425 196 S540 100 632 92" fill="none" stroke={chosen.color} strokeWidth="6" strokeLinecap="round" strokeDasharray={selectedRoute === 'safe' ? '12 7' : '0'}/>
-            <path d="M72 302 C140 330 208 310 290 285 S425 270 510 210 S590 130 632 92" fill="none" stroke="#fff" strokeWidth="8" strokeLinecap="round"/>
-            <path d="M72 302 C140 330 208 310 290 285 S425 270 510 210 S590 130 632 92" fill="none" stroke="#a36b18" strokeWidth="3" strokeLinecap="round" strokeDasharray="7 7"/>
-          </svg>
-          <div className={styles.mapLabel} style={{left:'8%',top:'76%'}}><span className={styles.pinStart}><MapPin size={15}/></span><b>Saída</b></div>
-          <div className={styles.mapLabel} style={{left:'84%',top:'20%'}}><span className={styles.pinEnd}><FlagIcon/></span><b>Destino</b></div>
-          <div className={`${styles.hazard} ${styles.hazardOne}`}><CloudLightning size={16}/></div><div className={`${styles.hazard} ${styles.hazardTwo}`}><Construction size={16}/></div>
-          <div className={styles.mapAttribution}>Ilustração visual · não usar para navegação real</div>
+          <WorldMap origin={mapOrigin} destination={mapDestination} routes={routeOptions} selectedRoute={selectedRoute} userLocation={coordinates ? { lat: coordinates.latitude, lon: coordinates.longitude } : null}/>
         </div>
-        <div className={styles.mapActions}><button onClick={() => setOffline(!offline)} className={offline ? styles.offlineActive : ''}><Download size={16}/>{offline ? 'Área marcada para baixar' : 'Preparar offline'}</button><button onClick={locateMe}><LocateFixed size={16}/>{coordinates ? 'Atualizar GPS' : 'Minha localização'}</button></div>
+        <div className={styles.mapActions}><button onClick={saveOfflineTrip} className={offline ? styles.offlineActive : ''}><Download size={16}/>{offline ? 'Roteiro salvo' : 'Salvar rota neste celular'}</button><button onClick={locateMe}><LocateFixed size={16}/>{coordinates ? 'Atualizar GPS' : 'Minha localização'}</button></div>
         <div className={styles.notice}><LocateFixed size={17}/><span>{locationStatus}{coordinates && ` Coordenadas: ${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}.`}</span></div>
       </section>
 
       <section className={styles.contentSection}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SEU CAMINHO</span><h2>Rotas alternativas</h2></div><button className={styles.textButton} onClick={() => setShowRoutes(!showRoutes)}>{showRoutes ? 'Ocultar' : 'Mostrar'}</button></div>
-        {showRoutes && <div className={styles.routeList}>{routes.map(route => <button key={route.id} onClick={() => setSelectedRoute(route.id)} className={`${styles.routeCard} ${selectedRoute === route.id ? styles.routeSelected : ''}`}><span className={styles.routeRadio}>{selectedRoute === route.id && <i/>}</span><span className={styles.routeMain}><strong>{route.name}</strong><small>{route.detail}</small><em>{route.tag}</em></span><span className={styles.routeNumbers}><b>{route.time}</b><small>{route.distance}</small></span></button>)}</div>}
-        <div className={styles.notice}><ShieldCheck size={17}/><span>Tempos e distâncias ilustrativos. A navegação real será conectada em uma próxima etapa.</span></div>
+        {showRoutes && (routeOptions.length ? <div className={styles.routeList}>{routeOptions.map(route => <button key={route.id} onClick={() => setSelectedRoute(route.id)} className={`${styles.routeCard} ${selectedRoute === route.id ? styles.routeSelected : ''}`}><span className={styles.routeRadio}>{selectedRoute === route.id && <i/>}</span><span className={styles.routeMain}><strong>{route.name}</strong><small>{route.detail}</small><em>{route.tag}</em></span><span className={styles.routeNumbers}><b>{route.time}</b><small>{route.distance}</small></span></button>)}</div> : <p className={styles.disclaimer}>Digite a saída e o destino e toque em “Calcular rotas reais”.</p>)}
+        <div className={styles.notice}><ShieldCheck size={17}/><span>Rotas calculadas pela rede viária OpenStreetMap/OSRM. Confirme as condições e sinalizações no local.</span></div>
       </section>
     </>}
 
-    {tab === 'explorar' && <section className={styles.contentSection}><div className={styles.sectionHeading}><div><span className={styles.eyebrow}>DESCUBRA O CAMINHO</span><h2>O que encontrar por perto</h2></div></div><div className={styles.exploreGrid}><ExploreCard icon={Mountain} title="Pontos turísticos" text="Atrações e passeios"/><ExploreCard icon={Hotel} title="Hospedagem" text="Hotéis e pousadas"/><ExploreCard icon={Fuel} title="Postos" text="Paradas para abastecer"/><ExploreCard icon={MapPin} title="Restaurantes" text="Onde fazer uma pausa"/></div><div className={styles.notice}><Search size={17}/><span>Busca de locais ilustrativa. Vamos conectar os dados de lugares depois.</span></div></section>}
+    {tab === 'explorar' && <section className={styles.contentSection}><div className={styles.sectionHeading}><div><span className={styles.eyebrow}>DESCUBRA O CAMINHO</span><h2>O que encontrar por perto</h2></div></div><div className={styles.exploreGrid}><ExploreCard icon={Mountain} title="Pontos turísticos" text="Atrações e passeios" onClick={() => searchPlaces('ponto turístico museu parque')}/><ExploreCard icon={Hotel} title="Hospedagem" text="Hotéis e pousadas" onClick={() => searchPlaces('hotel pousada')}/><ExploreCard icon={Fuel} title="Postos" text="Paradas para abastecer" onClick={() => searchPlaces('posto de combustível')}/><ExploreCard icon={MapPin} title="Restaurantes" text="Onde fazer uma pausa" onClick={() => searchPlaces('restaurante')}/></div>{placesStatus && <p className={styles.disclaimer}>{placesStatus}</p>}<div className={styles.placeList}>{places.map(place => <div className={styles.placeCard} key={place.id}><strong>{place.name}</strong><span>{place.city || 'Endereço não informado'}</span><small>{place.type} · OpenStreetMap</small></div>)}</div></section>}
 
-    {tab === 'viagem' && <section className={styles.contentSection}><div className={styles.sectionHeading}><div><span className={styles.eyebrow}>RESUMO DO ROTEIRO</span><h2>Sua viagem</h2></div></div><div className={styles.tripSummary}><div><span>ORIGEM</span><strong>{origin || 'Não definida'}</strong></div><ChevronRight/><div><span>DESTINO</span><strong>{destination || 'Não definido'}</strong></div></div><div className={styles.metricRow}><div><Clock3/><b>{chosen.time}</b><small>tempo estimado*</small></div><div><Route/><b>{chosen.distance}</b><small>distância*</small></div></div><p className={styles.disclaimer}>*Valores fictícios para demonstrar a interface. Nenhuma rota real foi calculada ainda.</p></section>}
+    {tab === 'viagem' && <section className={styles.contentSection}><div className={styles.sectionHeading}><div><span className={styles.eyebrow}>RESUMO DO ROTEIRO</span><h2>Sua viagem</h2></div></div><div className={styles.tripSummary}><div><span>ORIGEM</span><strong>{origin || 'Não definida'}</strong></div><ChevronRight/><div><span>DESTINO</span><strong>{destination || 'Não definido'}</strong></div></div>{chosen ? <div className={styles.metricRow}><div><Clock3/><b>{chosen.time}</b><small>tempo estimado pelo roteador</small></div><div><Route/><b>{chosen.distance}</b><small>distância calculada</small></div></div> : <p className={styles.disclaimer}>Calcule uma rota para ver distância e duração estimada.</p>}</section>}
 
     <section className={styles.contentSection}>
       <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>ATENÇÃO NA ESTRADA</span><h2>Condições do caminho</h2></div><span className={styles.liveBadge}>DEMO</span></div>
-      <div className={styles.alertList}>{alerts.map((alert, i) => { const Icon = alert.icon; return <div className={styles.alertCard} key={i}><div className={`${styles.alertIcon} ${styles[alert.kind]}`}><Icon size={19}/></div><div className={styles.alertText}><strong>{alert.title}</strong><span>{alert.place}</span><small>{alert.time} · {alert.source}</small></div><ChevronRight size={17}/></div>; })}</div>
-      <p className={styles.disclaimer}>Alertas reais dependerão de fontes oficiais, serviços meteorológicos e relatos identificados. Confirme sempre a sinalização local.</p>
+      <button className={styles.secondaryAction} onClick={loadWeather}>Consultar clima atual do destino</button>{weather && <div className={styles.weatherCard}><strong>{weather.place}</strong><b>{weather.temperature} °C · {weather.description}</b><span>Chuva: {weather.precipitation} mm · Vento: {weather.wind} km/h · Umidade: {weather.humidity}%</span><small>Atualizado: {weather.time} · {weatherStatus}</small></div>}{weatherStatus && !weather && <p className={styles.disclaimer}>{weatherStatus}</p>}
+      <div className={styles.notice}><ShieldCheck size={17}/><span>Trânsito ao vivo, obras, bloqueios e buracos ainda não têm uma fonte conectada. Não há alertas reais disponíveis nesta versão. Não interprete a ausência de alertas como estrada livre.</span></div>
     </section>
 
     <button className={styles.aiFab} onClick={() => setChatOpen(true)}><Sparkles size={19}/><span>Perguntar à IA</span><MessageCircle size={17}/></button>
-    {chatOpen && <div className={styles.chatBackdrop} onClick={() => setChatOpen(false)}><section className={styles.chatPanel} onClick={e => e.stopPropagation()}><header><div className={styles.aiAvatar}><Sparkles size={18}/></div><div><strong>Guia Liman AI</strong><small>Assistente turística · modo demonstração</small></div><button onClick={() => setChatOpen(false)}><X size={19}/></button></header><div className={styles.chatMessages}>{messages.map((m,i)=><div key={i} className={m.from === 'ai' ? styles.aiMessage : styles.userMessage}>{m.text}</div>)}</div><div className={styles.quickPrompts}><button onClick={() => askAI('Quais atrações turísticas posso visitar no destino?')}>Atrações turísticas</button><button onClick={() => askAI('Sugira boas paradas nesta viagem.')}>Boas paradas</button></div><form className={styles.chatInput} onSubmit={e => {e.preventDefault(); askAI();}}><input value={question} onChange={e => setQuestion(e.target.value)} placeholder="Pergunte sobre sua viagem..."/><button aria-label="Enviar pergunta"><Send size={18}/></button></form></section></div>}
+    {chatOpen && <div className={styles.chatBackdrop} onClick={() => setChatOpen(false)}><section className={styles.chatPanel} onClick={e => e.stopPropagation()}><header><div className={styles.aiAvatar}><Sparkles size={18}/></div><div><strong>Guia Liman AI</strong><small>Assistente turística · respostas com IA</small></div><button onClick={() => setChatOpen(false)}><X size={19}/></button></header><div className={styles.chatMessages}>{messages.map((m,i)=><div key={i} className={m.from === 'ai' ? styles.aiMessage : styles.userMessage}>{m.text}</div>)}</div><div className={styles.quickPrompts}><button onClick={() => askAI('Quais atrações turísticas posso visitar no destino?')}>Atrações turísticas</button><button onClick={() => askAI('Sugira boas paradas nesta viagem.')}>Boas paradas</button></div><form className={styles.chatInput} onSubmit={e => {e.preventDefault(); askAI();}}><input value={question} onChange={e => setQuestion(e.target.value)} placeholder="Pergunte sobre sua viagem..."/><button aria-label="Enviar pergunta" disabled={aiLoading}><Send size={18}/></button></form>{aiLoading && <p className={styles.disclaimer}>A Guia Liman está preparando a resposta…</p>}</section></div>}
     <footer className={styles.footer}>Liman Travel AI <span>· Protótipo inicial</span></footer>
   </main>;
 }
 
 function FlagIcon() { return <Navigation size={15}/>; }
-function ExploreCard({ icon: Icon, title, text }: { icon: React.ComponentType<{ size?: number }>; title: string; text: string }) { return <button className={styles.exploreCard}><span><Icon size={21}/></span><strong>{title}</strong><small>{text}</small><ChevronRight size={16}/></button>; }
+function ExploreCard({ icon: Icon, title, text, onClick }: { icon: React.ComponentType<{ size?: number }>; title: string; text: string; onClick: () => void }) { return <button onClick={onClick} className={styles.exploreCard}><span><Icon size={21}/></span><strong>{title}</strong><small>{text}</small><ChevronRight size={16}/></button>; }
