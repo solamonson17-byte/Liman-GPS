@@ -19,7 +19,8 @@
     "react-leaflet": "^4.2.1",
     "superjson": "^2.2.2",
     "zod": "^3.24.1",
-    "@capacitor/ios": "^7.4.3"
+    "@capacitor/ios": "^7.4.3",
+    "@capacitor/geolocation": "^7.1.5"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.3",
