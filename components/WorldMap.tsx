@@ -23,7 +23,7 @@ function FollowNavigation({ point }: { point: Point | null }) {
 }
 
 export default function WorldMap({
-  origin, destination, routes, selectedRoute, userLocation, navigationStarted, navPosition
+  origin, destination, routes, selectedRoute, userLocation, navigationStarted, navPosition, fullscreen
 }: {
   origin: Point | null;
   destination: Point | null;
@@ -32,13 +32,14 @@ export default function WorldMap({
   userLocation: Point | null;
   navigationStarted: boolean;
   navPosition: Point | null;
+  fullscreen: boolean;
 }) {
   const center: [number, number] = origin
     ? [origin.lat, origin.lon]
     : userLocation ? [userLocation.lat, userLocation.lon] : [-14.235, -51.9253];
 
   return (
-    <MapContainer center={center} zoom={origin ? 8 : 4} scrollWheelZoom={true} style={{ height: navigationStarted ? "62vh" : "340px", minHeight: navigationStarted ? "420px" : "300px", width: "100%" }}>
+    <MapContainer center={center} zoom={origin ? 8 : 4} scrollWheelZoom={true} style={{ height: fullscreen ? "100%" : navigationStarted ? "62vh" : "340px", minHeight: fullscreen ? "100%" : navigationStarted ? "420px" : "300px", width: "100%" }}>
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
