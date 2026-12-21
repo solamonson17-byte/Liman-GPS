@@ -117,10 +117,63 @@ export default function HomePage() {
   }
 
   async function searchPlaces(query: string) {
-    setPlacesStatus('Buscando locais…');
+    setPlacesStatus('Buscando pontos turísticos próximos…');
     setPlaces([]);
     try {
       const point = mapDestination || mapOrigin || (coordinates ? { lat: coordinates.latitude, lon: coordinates.longitude } : await geocodePlace(destination || origin));
+      const isTourism = /tur[ií]st|atra[cç][aã]o|museu|parque|passeio/i.test(query);
+
+      // Para pontos turísticos, consulta diretamente o OpenStreetMap via Overpass.
+      // Os resultados são limitados à região do destino/localização escolhida.
+      if (isTourism) {
+        const around = (tag: string) => `nwr(around:30000,${point.lat},${point.lon})${tag};`;
+        const overpassQuery = `[out:json][timeout:20];(${[
+          around('["tourism"~"attraction|museum|viewpoint|theme_park|zoo|aquarium|gallery|artwork"]'),
+          around('["historic"]'),
+          around('["leisure"="park"]'),
+          around('["natural"="waterfall"]')
+        ].join('')});out center tags 40;`;
+        const servers = [
+          'https://overpass-api.de/api/interpreter',
+          'https://overpass.kumi.systems/api/interpreter'
+        ];
+        let touristPlaces: any[] = [];
+        for (const server of servers) {
+          try {
+            const response = await fetch(server, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+              body: new URLSearchParams({ data: overpassQuery }).toString(),
+              signal: AbortSignal.timeout(22000)
+            });
+            if (!response.ok) continue;
+            const data = await response.json();
+            touristPlaces = (data.elements || []).map((item: any) => {
+              const tags = item.tags || {};
+              const center = item.center || item;
+              const category = tags.tourism || tags.historic || tags.leisure || tags.natural || 'Ponto turístico';
+              return {
+                id: String(item.id),
+                name: tags.name || tags['name:pt'] || tags.official_name || tags.description || 'Ponto turístico sem nome',
+                city: [tags['addr:city'], tags['addr:state'], tags['addr:country']].filter(Boolean).join(', '),
+                type: String(category).replace(/_/g, ' '),
+                lat: center.lat,
+                lon: center.lon
+              };
+            }).filter((item: any) => item.name !== 'Ponto turístico sem nome' && Number.isFinite(item.lat) && Number.isFinite(item.lon))
+              .filter((item: any, index: number, all: any[]) => all.findIndex(other => other.name === item.name) === index)
+              .slice(0, 8);
+            if (touristPlaces.length) break;
+          } catch { /* tenta o próximo servidor */ }
+        }
+        if (touristPlaces.length) {
+          setPlaces(touristPlaces);
+          setPlacesStatus('Pontos turísticos encontrados no OpenStreetMap em um raio de até 30 km. Confirme horários e acesso antes de sair.');
+          return;
+        }
+      }
+
+      // Busca geral e alternativa para quando o catálogo turístico não tiver resultados.
       const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&lat=${point.lat}&lon=${point.lon}&limit=8&lang=pt`;
       let found: any[] = [];
       let photonError = '';
@@ -129,7 +182,12 @@ export default function HomePage() {
         if (!response.ok) photonError = `Photon respondeu HTTP ${response.status}.`;
         else {
           const data = await response.json();
-          found = (data.features || []).map((f: any, i: number) => ({ id: `${f.properties?.osm_id || i}`, name: f.properties?.name || f.properties?.street || 'Local sem nome', city: [f.properties?.city, f.properties?.state, f.properties?.country].filter(Boolean).join(', '), type: f.properties?.osm_value || f.properties?.type || 'Local' }));
+          found = (data.features || []).map((f: any, i: number) => ({
+            id: `${f.properties?.osm_id || i}`,
+            name: f.properties?.name || f.properties?.street || 'Local sem nome',
+            city: [f.properties?.city, f.properties?.state, f.properties?.country].filter(Boolean).join(', '),
+            type: f.properties?.osm_value || f.properties?.type || 'Local'
+          }));
         }
       } catch { photonError = 'O primeiro serviço de busca não respondeu.'; }
       if (!found.length) {
@@ -137,7 +195,12 @@ export default function HomePage() {
           const fallback = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&q=${encodeURIComponent(query)}&viewbox=${point.lon-0.5},${point.lat+0.5},${point.lon+0.5},${point.lat-0.5}&bounded=0`, { signal: AbortSignal.timeout(12000), headers: { 'Accept-Language': 'pt-BR' } });
           if (fallback.ok) {
             const data = await fallback.json();
-            found = (data || []).map((item: any, i: number) => ({ id: String(item.place_id || i), name: item.name || item.display_name?.split(',')[0] || 'Local sem nome', city: item.display_name || '', type: item.type || item.class || 'Local' }));
+            found = (data || []).map((item: any, i: number) => ({
+              id: String(item.place_id || i),
+              name: item.name || item.display_name?.split(',')[0] || 'Local sem nome',
+              city: item.display_name || '',
+              type: item.type || item.class || 'Local'
+            }));
           }
         } catch { /* mantém mensagem clara abaixo */ }
       }
