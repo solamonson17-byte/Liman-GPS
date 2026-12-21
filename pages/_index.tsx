@@ -14,6 +14,9 @@ export default function HomePage() {
   const [mapDestination, setMapDestination] = useState<any>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState('');
+  const [navigationStarted, setNavigationStarted] = useState(false);
+  const [currentStepIndex, setCurrentStepIndex] = useState(0);
+  const [navPosition, setNavPosition] = useState<{ latitude: number; longitude: number } | null>(null);
   const [weather, setWeather] = useState<any>(null);
   const [weatherStatus, setWeatherStatus] = useState('');
   const [places, setPlaces] = useState<any[]>([]);
@@ -30,6 +33,31 @@ export default function HomePage() {
   const [locationStatus, setLocationStatus] = useState('Toque em “Minha localização” para permitir o acesso ao GPS.');
   const [coordinates, setCoordinates] = useState<{ latitude: number; longitude: number; accuracy: number } | null>(null);
   const chosen = useMemo(() => routeOptions.find(r => r.id === selectedRoute) || routeOptions[0] || null, [routeOptions, selectedRoute]);
+  const currentStep = chosen?.steps?.[Math.min(currentStepIndex, Math.max(0, (chosen.steps?.length || 1) - 1))] || null;
+
+  useEffect(() => {
+    if (!navigationStarted || !navigator.geolocation) return;
+    const watchId = navigator.geolocation.watchPosition(position => {
+      const { latitude, longitude } = position.coords;
+      setNavPosition({ latitude, longitude });
+      const steps = chosen?.steps || [];
+      if (!steps.length) return;
+      let nearestIndex = currentStepIndex;
+      let nearestDistance = Infinity;
+      for (let i = currentStepIndex; i < steps.length; i++) {
+        const loc = steps[i].location;
+        if (!loc) continue;
+        const distance = distanceMeters(latitude, longitude, loc[1], loc[0]);
+        if (distance < nearestDistance) { nearestDistance = distance; nearestIndex = i; }
+      }
+      if (nearestIndex > currentStepIndex && nearestDistance < 90) {
+        setCurrentStepIndex(nearestIndex);
+        const instruction = steps[nearestIndex].instruction;
+        if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(instruction));
+      }
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [navigationStarted, chosen, currentStepIndex]);
 
   useEffect(() => {
     try {
@@ -113,7 +141,17 @@ export default function HomePage() {
         }
       }
     } catch { /* tenta informar o erro abaixo */ }
-    throw new Error(`Não consegui localizar “${query}”. Confira a internet e tente informar cidade e estado. ${lastError}`);
+    try {
+      const response = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&addressdetails=1&q=${encodeURIComponent(query)}`, { signal: AbortSignal.timeout(12000), headers: { 'Accept-Language': 'pt-BR' } });
+      if (response.ok) {
+        const results = await response.json();
+        const place = results?.[0];
+        if (place && Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lon))) {
+          return { lat: Number(place.lat), lon: Number(place.lon), label: place.name || place.display_name || query };
+        }
+      }
+    } catch { /* tenta informar o erro abaixo */ }
+    throw new Error(`Não consegui localizar “${query}”. Tente incluir bairro, cidade, estado ou país. ${lastError}`);
   }
 
   async function searchPlaces(query: string) {
@@ -283,8 +321,16 @@ export default function HomePage() {
         detail: i === 0 ? 'Rota calculada pela rede viária' : 'Trajeto alternativo calculado',
         tag: i === 0 ? 'Sugestão do roteador' : 'Alternativa disponível',
         color: colors[i % colors.length],
-        geometry: r.geometry
+        geometry: r.geometry,
+        steps: (r.legs || []).flatMap((leg: any) => leg.steps || []).map((step: any) => ({
+          instruction: buildTurnInstruction(step),
+          distance: step.distance || 0,
+          location: step.maneuver?.location || null
+        }))
       }));
+      setNavigationStarted(false);
+      setCurrentStepIndex(0);
+      setNavPosition(null);
       setMapOrigin(start);
       setMapDestination(end);
       setRouteOptions(options);
@@ -296,6 +342,15 @@ export default function HomePage() {
     } finally {
       setRouteLoading(false);
     }
+  }
+
+  function startNavigation() {
+    if (!chosen) { setRouteError('Calcule e escolha uma rota antes de começar.'); return; }
+    setCurrentStepIndex(0);
+    setNavigationStarted(true);
+    setRouteError('');
+    const first = chosen.steps?.[0]?.instruction || 'Siga pela rota indicada.';
+    if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(`Navegação iniciada. ${first}`));
   }
 
   async function askAI(text = question) {
@@ -345,11 +400,13 @@ export default function HomePage() {
         </div>
         <div className={styles.mapActions}><button onClick={saveOfflineTrip} className={offline ? styles.offlineActive : ''}><Download size={16}/>{offline ? 'Roteiro salvo' : 'Salvar rota neste celular'}</button><button onClick={locateMe}><LocateFixed size={16}/>{coordinates ? 'Atualizar GPS' : 'Minha localização'}</button></div>
         <div className={styles.notice}><LocateFixed size={17}/><span>{locationStatus}{coordinates && ` Coordenadas: ${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}.`}</span></div>
+        {navigationStarted && <div className={styles.navigationPanel}><span className={styles.eyebrow}>NAVEGAÇÃO ATIVA</span><strong>{currentStep?.instruction || 'Siga pela rota indicada'}</strong><span>{currentStep ? `Próxima instrução · ${formatDistance(currentStep.distance)}` : 'Siga com atenção e respeite a sinalização.'}</span><button onClick={() => { setNavigationStarted(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }}>Encerrar navegação</button></div>}
       </section>
 
       <section className={styles.contentSection}>
         <div className={styles.sectionHeading}><div><span className={styles.eyebrow}>SEU CAMINHO</span><h2>Rotas alternativas</h2></div><button className={styles.textButton} onClick={() => setShowRoutes(!showRoutes)}>{showRoutes ? 'Ocultar' : 'Mostrar'}</button></div>
-        {showRoutes && (routeOptions.length ? <div className={styles.routeList}>{routeOptions.map(route => <button key={route.id} onClick={() => setSelectedRoute(route.id)} className={`${styles.routeCard} ${selectedRoute === route.id ? styles.routeSelected : ''}`}><span className={styles.routeRadio}>{selectedRoute === route.id && <i/>}</span><span className={styles.routeMain}><strong>{route.name}</strong><small>{route.detail}</small><em>{route.tag}</em></span><span className={styles.routeNumbers}><b>{route.time}</b><small>{route.distance}</small></span></button>)}</div> : <p className={styles.disclaimer}>Digite a saída e o destino e toque em “Calcular rotas reais”.</p>)}
+        {showRoutes && (routeOptions.length ? <div className={styles.routeList}>{routeOptions.map(route => <button key={route.id} onClick={() => { setSelectedRoute(route.id); setNavigationStarted(false); setCurrentStepIndex(0); }} className={`${styles.routeCard} ${selectedRoute === route.id ? styles.routeSelected : ''}`}><span className={styles.routeRadio}>{selectedRoute === route.id && <i/>}</span><span className={styles.routeMain}><strong>{route.name}</strong><small>{route.detail}</small><em>{route.tag}</em></span><span className={styles.routeNumbers}><b>{route.time}</b><small>{route.distance}</small></span></button>)}</div> : <p className={styles.disclaimer}>Digite a saída e o destino e toque em “Calcular rotas reais”.</p>)}
+        {chosen && !navigationStarted && <button className={styles.primaryButton} style={{marginTop:12}} onClick={startNavigation}><Navigation size={18}/> Começar partida</button>}
         <div className={styles.notice}><ShieldCheck size={17}/><span>Rotas calculadas pela rede viária OpenStreetMap/OSRM. Confirme as condições e sinalizações no local.</span></div>
       </section>
     </>}
@@ -370,5 +427,22 @@ export default function HomePage() {
   </main>;
 }
 
+function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const rad = (v: number) => v * Math.PI / 180;
+  const dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);
+  const a = Math.sin(dLat/2)**2 + Math.cos(rad(lat1))*Math.cos(rad(lat2))*Math.sin(dLon/2)**2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+function formatDistance(meters: number) { return meters >= 1000 ? `${(meters/1000).toFixed(1).replace('.', ',')} km` : `${Math.round(meters)} m`; }
+function buildTurnInstruction(step: any) {
+  const type = step.maneuver?.type || 'continue';
+  const modifier = step.maneuver?.modifier || '';
+  const street = step.name ? ` na ${step.name}` : '';
+  const turns: Record<string,string> = { left: 'Vire à esquerda', right: 'Vire à direita', 'slight left': 'Mantenha-se à esquerda', 'slight right': 'Mantenha-se à direita', 'sharp left': 'Vire acentuadamente à esquerda', 'sharp right': 'Vire acentuadamente à direita', straight: 'Siga em frente', uturn: 'Faça o retorno' };
+  if (type === 'arrive') return 'Você está chegando ao destino';
+  if (type === 'roundabout' || type === 'rotary') return `Na rotatória, pegue a saída indicada${street}`;
+  if (type === 'depart') return `Comece seguindo em frente${street}`;
+  return `${turns[modifier] || 'Continue seguindo'}${street}`;
+}
 function FlagIcon() { return <Navigation size={15}/>; }
 function ExploreCard({ icon: Icon, title, text, onClick }: { icon: React.ComponentType<{ size?: number }>; title: string; text: string; onClick: () => void }) { return <button onClick={onClick} className={styles.exploreCard}><span><Icon size={21}/></span><strong>{title}</strong><small>{text}</small><ChevronRight size={16}/></button>; }
