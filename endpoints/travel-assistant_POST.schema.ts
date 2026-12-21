@@ -14,14 +14,34 @@ export type InputType = z.infer<typeof schema>;
 export type OutputType = { answer: string };
 
 export const postTravelAssistant = async (body: InputType, init?: RequestInit): Promise<OutputType> => {
-  const result = await fetch("/_api/travel-assistant", {
-    method: "POST",
-    body: superjson.stringify(schema.parse(body)),
-    ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) }
-  });
-  const parsed = superjson.parse<any>(await result.text());
-  if (!result.ok) throw new Error(parsed.error || "A assistente está indisponível agora.");
+  const payload = superjson.stringify(schema.parse(body));
+  const configuredUrl = import.meta.env.VITE_TRAVEL_ASSISTANT_URL as string | undefined;
+  const isNative = window.location.protocol === "capacitor:" || window.location.protocol === "ionic:";
+  if (isNative && !configuredUrl) {
+    throw new Error("A Guia Liman ainda não está conectada ao servidor de IA nesta versão instalada. O aplicativo precisa de um endereço seguro de servidor para conversar; isso será configurado na próxima atualização.");
+  }
+  const endpoint = configuredUrl || "/_api/travel-assistant";
+  let result: Response;
+  try {
+    result = await fetch(endpoint, {
+      method: "POST",
+      body: payload,
+      ...init,
+      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) }
+    });
+  } catch {
+    throw new Error("Não consegui conectar ao servidor da Guia Liman. Verifique a internet ou tente novamente mais tarde.");
+  }
+  const raw = await result.text();
+  let parsed: any;
+  try {
+    parsed = superjson.parse<any>(raw);
+  } catch {
+    throw new Error(result.status === 404
+      ? "O servidor da Guia Liman não foi encontrado. A conexão da IA precisa ser configurada."
+      : "O servidor da Guia Liman respondeu em um formato inesperado.");
+  }
+  if (!result.ok) throw new Error(parsed?.error || `A Guia Liman está indisponível agora (erro ${result.status}).`);
+  if (!parsed?.answer || typeof parsed.answer !== "string") throw new Error("A Guia Liman não retornou uma resposta válida.");
   return parsed as OutputType;
 };
-   27
