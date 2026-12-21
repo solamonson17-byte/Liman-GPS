@@ -25,7 +25,34 @@ export default function HomePage() {
   const [messages, setMessages] = useState([{ from: 'ai', text: 'Olá! Sou sua guia de viagem. Posso ajudar com destinos, atrações e planejamento do roteiro. Os dados desta demonstração ainda não são informações ao vivo.' }]);
   const [saved, setSaved] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [locationStatus, setLocationStatus] = useState('Toque em “Minha localização” para permitir o acesso ao GPS.');
+  const [coordinates, setCoordinates] = useState<{ latitude: number; longitude: number; accuracy: number } | null>(null);
   const chosen = useMemo(() => routes.find(r => r.id === selectedRoute) || routes[0], [selectedRoute]);
+
+  function locateMe() {
+    if (!('geolocation' in navigator)) {
+      setLocationStatus('Este aparelho não disponibilizou o serviço de localização.');
+      return;
+    }
+    setLocationStatus('Solicitando permissão de localização…');
+    navigator.geolocation.getCurrentPosition(
+      position => {
+        const { latitude, longitude, accuracy } = position.coords;
+        setCoordinates({ latitude, longitude, accuracy });
+        setOrigin('Minha localização atual');
+        setLocationStatus(`GPS localizado · precisão aproximada de ${Math.round(accuracy)} m.`);
+      },
+      error => {
+        const message = error.code === 1
+          ? 'Permissão negada. Ative a localização nas configurações do celular para usar o GPS.'
+          : error.code === 2
+            ? 'Não foi possível encontrar a posição. Verifique se o GPS está ligado.'
+            : 'A localização demorou demais. Tente novamente em um local com melhor sinal.';
+        setLocationStatus(message);
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 }
+    );
+  }
 
   function askAI(text = question) {
     const clean = text.trim(); if (!clean) return;
@@ -71,7 +98,8 @@ export default function HomePage() {
           <div className={`${styles.hazard} ${styles.hazardOne}`}><CloudLightning size={16}/></div><div className={`${styles.hazard} ${styles.hazardTwo}`}><Construction size={16}/></div>
           <div className={styles.mapAttribution}>Ilustração visual · não usar para navegação real</div>
         </div>
-        <div className={styles.mapActions}><button onClick={() => setOffline(!offline)} className={offline ? styles.offlineActive : ''}><Download size={16}/>{offline ? 'Área marcada para baixar' : 'Preparar offline'}</button><button><LocateFixed size={16}/> Minha localização</button></div>
+        <div className={styles.mapActions}><button onClick={() => setOffline(!offline)} className={offline ? styles.offlineActive : ''}><Download size={16}/>{offline ? 'Área marcada para baixar' : 'Preparar offline'}</button><button onClick={locateMe}><LocateFixed size={16}/>{coordinates ? 'Atualizar GPS' : 'Minha localização'}</button></div>
+        <div className={styles.notice}><LocateFixed size={17}/><span>{locationStatus}{coordinates && ` Coordenadas: ${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}.`}</span></div>
       </section>
 
       <section className={styles.contentSection}>
@@ -98,4 +126,4 @@ export default function HomePage() {
 }
 
 function FlagIcon() { return <Navigation size={15}/>; }
-function ExploreCard({ icon: Icon, title, text }) { return <button className={styles.exploreCard}><span><Icon size={21}/></span><strong>{title}</strong><small>{text}</small><ChevronRight size={16}/></button>; }
+function ExploreCard({ icon: Icon, title, text }: { icon: React.ComponentType<{ size?: number }>; title: string; text: string }) { return <button className={styles.exploreCard}><span><Icon size={21}/></span><strong>{title}</strong><small>{text}</small><ChevronRight size={16}/></button>; }
