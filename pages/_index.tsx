@@ -8,32 +8,27 @@ import { postTravelAssistant } from '../endpoints/travel-assistant_POST.schema';
 
 
 function speakNavigation(message: string) {
-  if (!('speechSynthesis' in window) || !message.trim()) return;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !message.trim()) return;
   const synth = window.speechSynthesis;
   synth.cancel();
   const utterance = new SpeechSynthesisUtterance(message);
   utterance.lang = 'pt-BR';
-  utterance.pitch = 1.12;
-  utterance.rate = 0.9;
+  utterance.pitch = 1.08;
+  utterance.rate = 0.94;
   utterance.volume = 1;
-  let spoken = false;
-  const speakOnce = () => {
-    if (spoken) return;
+  let started = false;
+  const speak = () => {
+    if (started) return;
     const voices = synth.getVoices();
-    if (!voices.length) return;
-    spoken = true;
-    synth.removeEventListener('voiceschanged', speakOnce);
-    const portuguese = voices.filter(voice => /^pt[-_]BR/i.test(voice.lang));
-    const femaleVoice = portuguese.find(voice => /female|femin|mulher|luciana|francisca|maria|camila|fernanda|bruna|vit[oó]ria|sofia|helena|pt-br-x-afs/i.test(voice.name));
-    const brazilianDefault = portuguese.find(voice => /google.*portugu[eê]s.*brasil|portugu[eê]s.*brasil/i.test(voice.name));
-    utterance.voice = femaleVoice || brazilianDefault || portuguese.find(voice => voice.default) || portuguese[0] || null;
-    synth.speak(utterance);
+    const pt = voices.filter(v => /^pt[-_]BR/i.test(v.lang));
+    const preferred = pt.find(v => /female|femin|mulher|luciana|francisca|maria|camila|fernanda|bruna|vit[oó]ria|sofia|helena/i.test(v.name));
+    utterance.voice = preferred || pt.find(v => v.default) || pt[0] || null;
+    started = true;
+    synth.removeEventListener('voiceschanged', speak);
+    try { synth.speak(utterance); if (synth.paused) synth.resume(); } catch { /* síntese indisponível */ }
   };
-  speakOnce();
-  if (!spoken) {
-    synth.addEventListener('voiceschanged', speakOnce);
-    window.setTimeout(speakOnce, 3500);
-  }
+  synth.addEventListener('voiceschanged', speak);
+  window.setTimeout(speak, 900);
 }
 
 export default function HomePage() {
