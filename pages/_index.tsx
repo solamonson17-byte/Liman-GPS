@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Geolocation } from '@capacitor/geolocation';
 import { Capacitor } from '@capacitor/core';
 import { MapPin, Navigation, Search, Menu, Layers, CloudLightning, Construction, AlertTriangle, Compass, MessageCircle, Download, Clock3, Route, Sparkles, ChevronRight, ArrowLeftRight, LocateFixed, ShieldCheck, X, Send, Bookmark, CarFront, Mountain, Hotel, Fuel, Maximize2, Minimize2, Mic } from 'lucide-react';
@@ -44,6 +44,9 @@ export default function HomePage() {
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [lastAnnouncedStep, setLastAnnouncedStep] = useState(-1);
   const [navPosition, setNavPosition] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [navHeading, setNavHeading] = useState(0);
+  const previousNavPosition = useRef<{ latitude: number; longitude: number } | null>(null);
+  const [networkOnline, setNetworkOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const [weather, setWeather] = useState<any>(null);
   const [weatherStatus, setWeatherStatus] = useState('');
   const [places, setPlaces] = useState<any[]>([]);
@@ -72,8 +75,16 @@ export default function HomePage() {
   useEffect(() => {
     if (!navigationStarted || !navigator.geolocation) return;
     const watchId = navigator.geolocation.watchPosition(position => {
-      const { latitude, longitude } = position.coords;
-      setNavPosition({ latitude, longitude });
+      const { latitude, longitude, heading, speed } = position.coords;
+      const nextPosition = { latitude, longitude };
+      const previous = previousNavPosition.current;
+      setNavPosition(nextPosition);
+      if (Number.isFinite(heading) && heading !== null && (speed === null || speed > 0.8)) {
+        setNavHeading(heading);
+      } else if (previous && distanceMeters(previous.latitude, previous.longitude, latitude, longitude) > 3) {
+        setNavHeading(calculateBearing(previous.latitude, previous.longitude, latitude, longitude));
+      }
+      previousNavPosition.current = nextPosition;
       const steps = chosen?.steps || [];
       if (!steps.length) return;
       const nextIndex = currentStepIndex + 1;
@@ -89,6 +100,16 @@ export default function HomePage() {
     }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
     return () => navigator.geolocation.clearWatch(watchId);
   }, [navigationStarted, chosen, currentStepIndex, lastAnnouncedStep]);
+
+  useEffect(() => {
+    const updateNetwork = () => setNetworkOnline(navigator.onLine);
+    window.addEventListener('online', updateNetwork);
+    window.addEventListener('offline', updateNetwork);
+    return () => {
+      window.removeEventListener('online', updateNetwork);
+      window.removeEventListener('offline', updateNetwork);
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -520,8 +541,9 @@ export default function HomePage() {
       <section className={`${styles.mapSection} ${mapFullscreen ? styles.mapFullscreen : ""} ${navigationStarted ? styles.navigationMap : ""}`}>
         <div className={styles.mapTop}><span className={styles.demoPill}><span/> MAPA MUNDIAL · OPENSTREETMAP</span><div className={styles.mapTopActions}><button className={styles.mapTool}><Layers size={17}/> Camadas</button><button className={styles.mapTool} onClick={() => setMapFullscreen(!mapFullscreen)} aria-label={mapFullscreen ? "Sair da tela cheia" : "Ampliar mapa para tela cheia"}>{mapFullscreen ? <Minimize2 size={19}/> : <Maximize2 size={19}/>} {mapFullscreen ? "Reduzir mapa" : "Tela cheia"}</button></div></div>
         <div className={styles.mapCanvas}>
-          <WorldMap origin={mapOrigin} destination={mapDestination} routes={routeOptions} selectedRoute={selectedRoute} userLocation={coordinates ? { lat: coordinates.latitude, lon: coordinates.longitude } : null} navigationStarted={navigationStarted} navPosition={navPosition ? { lat: navPosition.latitude, lon: navPosition.longitude } : null} fullscreen={mapFullscreen}/>
+          <WorldMap origin={mapOrigin} destination={mapDestination} routes={routeOptions} selectedRoute={selectedRoute} userLocation={coordinates ? { lat: coordinates.latitude, lon: coordinates.longitude } : null} navigationStarted={navigationStarted} navPosition={navPosition ? { lat: navPosition.latitude, lon: navPosition.longitude } : null} navHeading={navHeading} fullscreen={mapFullscreen}/>
         </div>
+        {!networkOnline && <p className={styles.disclaimer}>Sem internet: o GPS pode continuar mostrando sua posição e o roteiro salvo pode permanecer visível, mas pesquisar lugares, calcular novas rotas e carregar partes do mapa exige conexão. Baixe/abra a rota antes de sair.</p>}
         <div className={styles.mapActions}><button onClick={saveOfflineTrip} className={offline ? styles.offlineActive : ''}><Download size={16}/>{offline ? 'Roteiro salvo' : 'Salvar rota neste celular'}</button><button onClick={locateMe}><LocateFixed size={16}/>{coordinates ? 'Atualizar GPS' : 'Minha localização'}</button></div>
         <div className={styles.notice}><LocateFixed size={17}/><span>{locationStatus}{coordinates && ` Coordenadas: ${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}.`}</span></div>
         {navigationStarted && <div className={styles.navigationPanel}><span className={styles.eyebrow}>NAVEGAÇÃO ATIVA</span><strong>{currentStep?.instruction || 'Siga pela rota indicada'}</strong><span>{currentStep ? `Manobra · ${formatDistance(currentStep.distance)}` : 'Siga com atenção e respeite a sinalização.'}</span><span className={styles.navigationDestination}>Destino: {destination} · {chosen?.distance || ''} da rota</span><button onClick={() => { setNavigationStarted(false); setMapFullscreen(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }}>Encerrar navegação</button></div>}
@@ -558,6 +580,13 @@ function distanceMeters(lat1: number, lon1: number, lat2: number, lon2: number) 
   return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
 }
 function formatDistance(meters: number) { return meters >= 1000 ? `${(meters/1000).toFixed(1).replace('.', ',')} km` : `${Math.round(meters)} m`; }
+function calculateBearing(lat1: number, lon1: number, lat2: number, lon2: number) {
+  const rad = (v: number) => v * Math.PI / 180;
+  const deg = (v: number) => (v * 180 / Math.PI + 360) % 360;
+  const y = Math.sin(rad(lon2 - lon1)) * Math.cos(rad(lat2));
+  const x = Math.cos(rad(lat1)) * Math.sin(rad(lat2)) - Math.sin(rad(lat1)) * Math.cos(rad(lat2)) * Math.cos(rad(lon2 - lon1));
+  return deg(Math.atan2(y, x));
+}
 function buildTurnInstruction(step: any) {
   const type = step.maneuver?.type || 'continue';
   const modifier = step.maneuver?.modifier || '';
