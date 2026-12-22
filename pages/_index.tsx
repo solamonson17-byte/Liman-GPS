@@ -344,7 +344,7 @@ export default function HomePage() {
   }
 
   async function calculateRoutes() {
-    const fullDestination = [destinationAddress, destinationNeighborhood, destinationCity].filter(Boolean).join(', ') || destination;
+    const fullDestination = selectedPlace?.label || destinationSearch.trim() || destination;
     if (!origin.trim() || !fullDestination.trim()) {
       setRouteError('Informe a cidade de saída e o destino.');
       return;
@@ -453,13 +453,8 @@ export default function HomePage() {
 
     {!navigationStarted && <section className={styles.searchPanel}>
       <div className={styles.searchTitle}><div><span className={styles.eyebrow}>PLANEJE SUA VIAGEM</span><h1>Para onde vamos?</h1></div><button className={styles.saveButton} onClick={() => setSaved(!saved)}><Bookmark size={17} fill={saved ? 'currentColor' : 'none'}/>{saved ? 'Salvo' : 'Salvar'}</button></div>
-      <div className={styles.fields}>
-        <label><span>SAÍDA</span><div><MapPin size={17}/><input value={origin} onChange={e => setOrigin(e.target.value)} aria-label="Cidade de saída"/></div></label>
-        <button className={styles.swap} onClick={() => { setOrigin(destination); setDestination(origin); setDestinationAddress(''); setDestinationNeighborhood(''); setDestinationCity(''); }} aria-label="Inverter origem e destino"><ArrowLeftRight size={18}/></button>
-        <label><span>DESTINO (LOCAL OU CIDADE)</span><div><Navigation size={17}/><input value={destination} onChange={e => { setDestination(e.target.value); setSelectedPlace(null); }} aria-label="Destino" placeholder="Ex.: Gramado, RS"/></div></label>
-      </div>
       <div className={styles.worldSearch}>
-        <label><span>BUSCAR QUALQUER LUGAR NO MUNDO</span><div className={styles.worldSearchInput}><Search size={18}/><input aria-label="Pesquisar qualquer lugar" value={destinationSearch} onChange={e => setDestinationSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); searchWorldPlaces(); } }} placeholder="Pesquise aqui: rua, avenida, comércio ou ponto turístico…"/><button type="button" className={styles.voiceSearchButton} onClick={() => { const w = window as any; const Recognition = w.SpeechRecognition || w.webkitSpeechRecognition; if (!Recognition) { setDestinationSearchStatus('Pesquisa por voz indisponível neste aparelho. Digite o destino.'); return; } const recognition = new Recognition(); recognition.lang = 'pt-BR'; recognition.onresult = (event: any) => setDestinationSearch(event.results?.[0]?.[0]?.transcript || ''); recognition.onerror = () => setDestinationSearchStatus('Não consegui ouvir. Confira a permissão do microfone.'); recognition.start(); }} aria-label="Pesquisar por voz"><Mic size={19}/></button></div></label>
+        <label><span>BUSCAR QUALQUER LUGAR NO MUNDO</span><div className={styles.worldSearchInput}><Search size={18}/><input aria-label="Pesquisar qualquer lugar" value={destinationSearch} onChange={e => setDestinationSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); searchWorldPlaces(); } }} placeholder="Pesquise endereço, nome do lugar ou rua…"/><button type="button" className={styles.voiceSearchButton} onClick={() => { const w = window as any; const Recognition = w.SpeechRecognition || w.webkitSpeechRecognition; if (!Recognition) { setDestinationSearchStatus('Pesquisa por voz indisponível neste aparelho. Digite o destino.'); return; } const recognition = new Recognition(); recognition.lang = 'pt-BR'; recognition.onresult = (event: any) => setDestinationSearch(event.results?.[0]?.[0]?.transcript || ''); recognition.onerror = () => setDestinationSearchStatus('Não consegui ouvir. Confira a permissão do microfone.'); recognition.start(); }} aria-label="Pesquisar por voz"><Mic size={19}/></button></div></label>
         <button type="button" onClick={searchWorldPlaces} disabled={!destinationSearch.trim()}><Search size={16}/> Pesquisar</button>
       </div>
       <div className={styles.searchShortcuts}>
@@ -468,13 +463,8 @@ export default function HomePage() {
         <button type="button" onClick={() => setDestinationSearchStatus('Pesquise qualquer endereço, rua ou ponto turístico na barra acima.')}><span>•••</span><b>Mais</b><small>Outros lugares</small></button>
       </div>
       {destinationSearchStatus && <p className={styles.disclaimer}>{destinationSearchStatus}</p>}
-      {destinationResults.length > 0 && <div className={styles.destinationResults}>{destinationResults.map((place: any) => <button type="button" key={place.id} onClick={() => { setSelectedPlace(place); setDestination(place.label); setDestinationAddress(''); setDestinationNeighborhood(''); setDestinationCity(''); setDestinationResults([]); setDestinationSearchStatus('Destino selecionado. Agora toque em “Calcular rotas reais”.'); }}><MapPin size={17}/><span><strong>{place.name}</strong><small>{place.address || place.label}</small></span><ChevronRight size={16}/></button>)}</div>}
-      <div className={styles.addressFields}>
-        <label><span>ENDEREÇO / NOME DO LOCAL</span><input value={destinationAddress} onChange={e => setDestinationAddress(e.target.value)} placeholder="Ex.: Atacadão ou Avenida João Goulart"/></label>
-        <label><span>BAIRRO</span><input value={destinationNeighborhood} onChange={e => setDestinationNeighborhood(e.target.value)} placeholder="Digite o bairro"/></label>
-        <label><span>CIDADE E ESTADO</span><input value={destinationCity} onChange={e => setDestinationCity(e.target.value)} placeholder="Ex.: Sant'Ana do Livramento, RS"/></label>
-      </div>
-      <button className={styles.primaryButton} onClick={calculateRoutes} disabled={routeLoading}><Route size={18}/>{routeLoading ? 'Calculando rota…' : 'Calcular rotas reais'}</button>{routeError && <p className={styles.errorText}>{routeError}</p>}
+      {destinationResults.length > 0 && <div className={styles.destinationResults}>{destinationResults.map((place: any) => <button type="button" key={place.id} onClick={() => { setSelectedPlace(place); setDestination(place.label); setDestinationSearch(''); setDestinationResults([]); setDestinationSearchStatus('Destino selecionado. Agora toque em “Iniciar rota”.'); }}><MapPin size={17}/><span><strong>{place.name}</strong><small>{place.address || place.label}</small></span><ChevronRight size={16}/></button>)}</div>}
+      <button className={styles.primaryButton} onClick={calculateRoutes} disabled={routeLoading}><Route size={18}/>{routeLoading ? 'Calculando rota…' : 'Iniciar rota'}</button>{routeError && <p className={styles.errorText}>{routeError}</p>}
     </section>}
 
     {!navigationStarted && <nav className={styles.tabs}>
