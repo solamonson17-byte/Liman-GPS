@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Geolocation } from '@capacitor/geolocation';
 import { Capacitor } from '@capacitor/core';
-import { MapPin, Navigation, Search, Menu, Layers, CloudLightning, Construction, AlertTriangle, Compass, MessageCircle, Download, Clock3, Route, Sparkles, ChevronRight, ArrowLeftRight, LocateFixed, ShieldCheck, X, Send, Bookmark, CarFront, Mountain, Hotel, Fuel, Maximize2, Minimize2 } from 'lucide-react';
+import { MapPin, Navigation, Search, Menu, Layers, CloudLightning, Construction, AlertTriangle, Compass, MessageCircle, Download, Clock3, Route, Sparkles, ChevronRight, ArrowLeftRight, LocateFixed, ShieldCheck, X, Send, Bookmark, CarFront, Mountain, Hotel, Fuel, Maximize2, Minimize2, Mic } from 'lucide-react';
 import styles from './_index.module.css';
 import WorldMap from '../components/WorldMap';
 import { postTravelAssistant } from '../endpoints/travel-assistant_POST.schema';
@@ -459,8 +459,13 @@ export default function HomePage() {
         <label><span>DESTINO (LOCAL OU CIDADE)</span><div><Navigation size={17}/><input value={destination} onChange={e => { setDestination(e.target.value); setSelectedPlace(null); }} aria-label="Destino" placeholder="Ex.: Gramado, RS"/></div></label>
       </div>
       <div className={styles.worldSearch}>
-        <label><span>BUSCAR QUALQUER LUGAR NO MUNDO</span><div className={styles.worldSearchInput}><Search size={18}/><input value={destinationSearch} onChange={e => setDestinationSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); searchWorldPlaces(); } }} placeholder="Avenida, rua, número, comércio ou ponto turístico…"/></div></label>
+        <label><span>BUSCAR QUALQUER LUGAR NO MUNDO</span><div className={styles.worldSearchInput}><Search size={18}/><input aria-label="Pesquisar qualquer lugar" value={destinationSearch} onChange={e => setDestinationSearch(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); searchWorldPlaces(); } }} placeholder="Pesquise aqui: rua, avenida, comércio ou ponto turístico…"/><button type="button" className={styles.voiceSearchButton} onClick={() => { const w = window as any; const Recognition = w.SpeechRecognition || w.webkitSpeechRecognition; if (!Recognition) { setDestinationSearchStatus('Pesquisa por voz indisponível neste aparelho. Digite o destino.'); return; } const recognition = new Recognition(); recognition.lang = 'pt-BR'; recognition.onresult = (event: any) => setDestinationSearch(event.results?.[0]?.[0]?.transcript || ''); recognition.onerror = () => setDestinationSearchStatus('Não consegui ouvir. Confira a permissão do microfone.'); recognition.start(); }} aria-label="Pesquisar por voz"><Mic size={19}/></button></div></label>
         <button type="button" onClick={searchWorldPlaces} disabled={!destinationSearch.trim()}><Search size={16}/> Pesquisar</button>
+      </div>
+      <div className={styles.searchShortcuts}>
+        <button type="button" onClick={() => setDestinationSearch('Casa')}><span>⌂</span><b>Casa</b><small>Definir local</small></button>
+        <button type="button" onClick={() => setDestinationSearch('Trabalho')}><span>▣</span><b>Trabalho</b><small>Definir local</small></button>
+        <button type="button" onClick={() => setDestinationSearchStatus('Pesquise qualquer endereço, rua ou ponto turístico na barra acima.')}><span>•••</span><b>Mais</b><small>Outros lugares</small></button>
       </div>
       {destinationSearchStatus && <p className={styles.disclaimer}>{destinationSearchStatus}</p>}
       {destinationResults.length > 0 && <div className={styles.destinationResults}>{destinationResults.map((place: any) => <button type="button" key={place.id} onClick={() => { setSelectedPlace(place); setDestination(place.label); setDestinationAddress(''); setDestinationNeighborhood(''); setDestinationCity(''); setDestinationResults([]); setDestinationSearchStatus('Destino selecionado. Agora toque em “Calcular rotas reais”.'); }}><MapPin size={17}/><span><strong>{place.name}</strong><small>{place.address || place.label}</small></span><ChevronRight size={16}/></button>)}</div>}
