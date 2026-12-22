@@ -194,27 +194,70 @@ export default function HomePage() {
     }
     setDestinationSearchStatus('Pesquisando lugares no mundo todo…');
     setDestinationResults([]);
+
+    // Photon é a busca principal; se responder com erro (inclusive HTTP 400),
+    // tenta Nominatim em vez de interromper a pesquisa.
+    let results: any[] = [];
+    let photonMessage = '';
     try {
-      const response = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=10&lang=pt`, { signal: AbortSignal.timeout(15000) });
-      if (!response.ok) throw new Error(`O serviço de busca respondeu HTTP ${response.status}.`);
-      const data = await response.json();
-      const results = (data.features || []).map((feature: any, index: number) => {
-        const [lon, lat] = feature.geometry?.coordinates || [];
-        const p = feature.properties || {};
-        return {
-          id: String(p.osm_id || index),
-          lat, lon,
-          name: p.name || p.street || p.locality || query,
-          address: [p.street, p.housenumber, p.district, p.city || p.locality, p.state, p.country].filter(Boolean).join(', '),
-          label: [p.name || p.street || p.locality || query, p.district, p.city || p.locality, p.state, p.country].filter(Boolean).join(', '),
-          type: p.osm_value || p.type || 'Lugar'
-        };
-      }).filter((item: any) => Number.isFinite(item.lat) && Number.isFinite(item.lon));
-      setDestinationResults(results);
-      setDestinationSearchStatus(results.length ? 'Escolha o lugar correto na lista.' : 'Nenhum resultado encontrado. Tente acrescentar cidade, estado ou país.');
-    } catch (error: any) {
-      setDestinationSearchStatus(error?.message || 'Não consegui pesquisar agora. Confira a internet e tente novamente.');
+      const response = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=10`, { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) {
+        photonMessage = `Photon respondeu HTTP ${response.status}; tentando outro serviço…`;
+      } else {
+        const data = await response.json();
+        results = (data.features || []).map((feature: any, index: number) => {
+          const [lon, lat] = feature.geometry?.coordinates || [];
+          const p = feature.properties || {};
+          const street = p.street || p.name;
+          return {
+            id: String(p.osm_id || index),
+            lat, lon,
+            name: p.name || p.street || p.locality || query,
+            address: [street, p.housenumber, p.district || p.suburb, p.city || p.locality, p.state, p.country].filter(Boolean).join(', '),
+            label: [p.name || p.street || p.locality || query, p.district || p.suburb, p.city || p.locality, p.state, p.country].filter(Boolean).join(', '),
+            type: p.osm_value || p.type || 'Lugar'
+          };
+        }).filter((item: any) => Number.isFinite(item.lat) && Number.isFinite(item.lon));
+      }
+    } catch {
+      photonMessage = 'Photon não respondeu; tentando outro serviço…';
     }
+
+    if (!results.length) {
+      try {
+        const fallbackUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=10&q=${encodeURIComponent(query)}`;
+        const response = await fetch(fallbackUrl, {
+          signal: AbortSignal.timeout(15000),
+          headers: { 'Accept-Language': 'pt-BR' }
+        });
+        if (!response.ok) throw new Error(`Nominatim respondeu HTTP ${response.status}.`);
+        const data = await response.json();
+        results = (data || []).map((place: any, index: number) => {
+          const a = place.address || {};
+          const street = a.road || a.pedestrian || a.residential || '';
+          const house = a.house_number || '';
+          const city = a.city || a.town || a.village || a.municipality || '';
+          const name = place.name || street || place.display_name?.split(',')[0] || query;
+          return {
+            id: String(place.place_id || index),
+            lat: Number(place.lat),
+            lon: Number(place.lon),
+            name,
+            address: [street, house, a.suburb || a.neighbourhood, city, a.state, a.country].filter(Boolean).join(', ') || place.display_name || '',
+            label: place.display_name || [name, city, a.state, a.country].filter(Boolean).join(', '),
+            type: place.type || place.class || 'Lugar'
+          };
+        }).filter((item: any) => Number.isFinite(item.lat) && Number.isFinite(item.lon));
+      } catch (error: any) {
+        setDestinationSearchStatus(`Não consegui pesquisar agora. ${photonMessage} ${error?.message || 'Confira a internet e tente novamente.'}`);
+        return;
+      }
+    }
+
+    setDestinationResults(results);
+    setDestinationSearchStatus(results.length
+      ? 'Escolha o endereço correto na lista.'
+      : 'Nenhum resultado encontrado. Tente acrescentar cidade, estado ou país.');
   }
 
   async function searchPlaces(query: string) {
