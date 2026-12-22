@@ -23,7 +23,7 @@ function FollowNavigation({ point }: { point: Point | null }) {
 }
 
 export default function WorldMap({
-  origin, destination, routes, selectedRoute, userLocation, navigationStarted, navPosition, fullscreen
+  origin, destination, routes, selectedRoute, userLocation, navigationStarted, navPosition, navHeading, fullscreen
 }: {
   origin: Point | null;
   destination: Point | null;
@@ -32,6 +32,7 @@ export default function WorldMap({
   userLocation: Point | null;
   navigationStarted: boolean;
   navPosition: Point | null;
+  navHeading: number;
   fullscreen: boolean;
 }) {
   const center: [number, number] = origin
@@ -56,7 +57,7 @@ export default function WorldMap({
       {origin && <CircleMarker center={[origin.lat, origin.lon]} radius={9} pathOptions={{ color: "#fff", weight: 3, fillColor: "#16845b", fillOpacity: 1 }}><Popup>{origin.label || "Saída"}</Popup></CircleMarker>}
       {destination && <CircleMarker center={[destination.lat, destination.lon]} radius={9} pathOptions={{ color: "#fff", weight: 3, fillColor: "#d94841", fillOpacity: 1 }}><Popup>{destination.label || "Destino"}</Popup></CircleMarker>}
       {userLocation && !navigationStarted && <CircleMarker center={[userLocation.lat, userLocation.lon]} radius={7} pathOptions={{ color: "#fff", weight: 3, fillColor: "#7c3aed", fillOpacity: 1 }}><Popup>Localização deste celular</Popup></CircleMarker>}
-      {navigationStarted && navPosition && <Marker position={[navPosition.lat, navPosition.lon]} icon={L.divIcon({ className: "", html: '<div style="width:38px;height:38px;border-radius:50%;background:#fff;box-shadow:0 2px 12px #32145b66;display:grid;place-items:center;border:2px solid #7c3aed"><div style="width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:23px solid #7c3aed"></div></div>', iconSize: [42, 42], iconAnchor: [21, 21] })}><Popup>Você está aqui</Popup></Marker>}
+      {navigationStarted && navPosition && <Marker position={[navPosition.lat, navPosition.lon]} icon={L.divIcon({ className: "", html: '<div style="width:38px;height:38px;border-radius:50%;background:#fff;box-shadow:0 2px 12px #32145b66;display:grid;place-items:center;border:2px solid #7c3aed"><div style="width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:23px solid #7c3aed;transform:rotate(${navHeading}deg);transform-origin:50% 58%"></div></div>', iconSize: [42, 42], iconAnchor: [21, 21] })}><Popup>Você está aqui</Popup></Marker>}
     </MapContainer>
   );
 }
