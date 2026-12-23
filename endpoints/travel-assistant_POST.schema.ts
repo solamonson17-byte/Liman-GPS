@@ -20,13 +20,17 @@ export const postTravelAssistant = async (body: InputType, init?: RequestInit): 
   if (isNative && !configuredUrl) {
     throw new Error("A Guia Liman ainda não está conectada ao servidor de IA nesta versão instalada. O aplicativo precisa de um endereço seguro de servidor para conversar; isso será configurado na próxima atualização.");
   }
-  const endpoint = configuredUrl || "/_api/travel-assistant";
+  // O APK conversa com a mesma API segura usada pelo site publicado.
+  const endpoint = configuredUrl || (isNative
+    ? "https://gpsudosbdidbejdusjksdisj.floot.app/_api/travel-assistant"
+    : "/_api/travel-assistant");
   let result: Response;
   try {
     result = await fetch(endpoint, {
       method: "POST",
       body: payload,
       ...init,
+      signal: init?.signal || AbortSignal.timeout(30000),
       headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) }
     });
   } catch {
