@@ -2,7 +2,18 @@ import { flootAi, FlootAiOutOfCreditsError } from "@floot/ai";
 import { schema, OutputType } from "./travel-assistant_POST.schema";
 import superjson from "superjson";
 
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Vary": "Origin"
+};
+
 export async function handle(request: Request) {
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders });
+  }
+  const responseHeaders = { ...corsHeaders, "Content-Type": "application/json" };
   try {
     const input = schema.parse(superjson.parse(await request.text()));
     const history = input.history.map(item => `${item.role === "user" ? "Pessoa" : "Guia"}: ${item.content}`).join("\n");
@@ -20,17 +31,17 @@ export async function handle(request: Request) {
     });
     const answer = result.output_text?.trim();
     if (result.status !== "completed" || !answer) {
-      return new Response(superjson.stringify({ error: "Não consegui formular uma resposta agora." }), { status: 502 });
+      return new Response(superjson.stringify({ error: "Não consegui formular uma resposta agora." }), { status: 502, headers: responseHeaders });
     }
-    return new Response(superjson.stringify({ answer } satisfies OutputType));
+    return new Response(superjson.stringify({ answer } satisfies OutputType), { headers: responseHeaders });
   } catch (error) {
     if (error instanceof FlootAiOutOfCreditsError) {
-      return new Response(superjson.stringify({ error: "A assistente está temporariamente sem créditos.", code: "OUT_OF_CREDITS" }), { status: 503 });
+      return new Response(superjson.stringify({ error: "A assistente está temporariamente sem créditos.", code: "OUT_OF_CREDITS" }), { status: 503, headers: responseHeaders });
     }
     if (error instanceof Error && "issues" in error) {
-      return new Response(superjson.stringify({ error: "Pergunta inválida." }), { status: 400 });
+      return new Response(superjson.stringify({ error: "Pergunta inválida." }), { status: 400, headers: responseHeaders });
     }
-    return new Response(superjson.stringify({ error: "A assistente não conseguiu responder. Tente novamente." }), { status: 502 });
+    return new Response(superjson.stringify({ error: "A assistente não conseguiu responder. Tente novamente." }), { status: 502, headers: responseHeaders });
   }
 }
    36
