@@ -141,24 +141,31 @@ export default function HomePage() {
       const loc = nextStep?.location;
       if (!loc) return;
       const distance = distanceMeters(latitude, longitude, loc[1], loc[0]);
-      const previousDistance = previousManeuverDistance.current?.index === nextIndex
-        ? previousManeuverDistance.current.distance
+      const previousRecord = previousManeuverDistance.current?.index === nextIndex
+        ? previousManeuverDistance.current
         : null;
-      previousManeuverDistance.current = { index: nextIndex, distance };
+      const minimumDistance = Math.min(previousRecord?.minimumDistance ?? Number.POSITIVE_INFINITY, distance);
+      previousManeuverDistance.current = { index: nextIndex, distance, minimumDistance };
+
+      // Considera a menor distância observada, não apenas a última leitura.
+      // Assim o GPS consegue reconhecer que a curva já ficou para trás mesmo
+      // quando uma atualização chega com alguns segundos de atraso.
+      const reachedManeuver = distance < 48;
+      const passedManeuver = minimumDistance < 170 && distance > minimumDistance + 42;
+      const instruction = nextStep.instruction || 'Continue seguindo pela rota.';
+      if (reachedManeuver || passedManeuver) {
+        if (reachedManeuver && lastAnnouncedStep !== nextIndex) {
+          setLastAnnouncedStep(nextIndex);
+          void speakNavigation(`Agora, ${instruction.charAt(0).toLowerCase()} ${instruction.slice(1)}.`);
+        }
+        setCurrentStepIndex(nextIndex);
+        previousManeuverDistance.current = null;
+        return;
+      }
 
       if (distance < 350 && lastAnnouncedStep !== nextIndex) {
         setLastAnnouncedStep(nextIndex);
-        const instruction = nextStep.instruction || 'Continue seguindo pela rota.';
-        speakNavigation(`Em ${Math.max(10, Math.round(distance / 10) * 10)} metros, ${instruction.charAt(0).toLowerCase()} ${instruction.slice(1)}.`);
-      }
-
-      // Avança ao chegar perto do ponto ou quando o GPS detecta que o veículo
-      // passou pelo ponto de manobra e começou a se afastar dele.
-      const reachedManeuver = distance < 45;
-      const passedManeuver = previousDistance !== null && previousDistance < 120 && distance > previousDistance + 18;
-      if (reachedManeuver || passedManeuver) {
-        setCurrentStepIndex(nextIndex);
-        previousManeuverDistance.current = null;
+        void speakNavigation(`Em ${Math.max(10, Math.round(distance / 10) * 10)} metros, ${instruction.charAt(0).toLowerCase()} ${instruction.slice(1)}.`);
       }
     }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
     return () => navigator.geolocation.clearWatch(watchId);
