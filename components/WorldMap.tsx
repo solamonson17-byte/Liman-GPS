@@ -46,7 +46,7 @@ export default function WorldMap({
     : userLocation ? [userLocation.lat, userLocation.lon] : [-14.235, -51.9253];
 
   return (
-    <MapContainer center={center} zoom={origin ? 8 : 4} scrollWheelZoom={true} className={navigationStarted ? "liman-driving-camera" : ""} style={{ height: fullscreen ? "100%" : navigationStarted ? "62vh" : "340px", minHeight: fullscreen ? "100%" : navigationStarted ? "420px" : "300px", width: "100%", transform: navigationStarted ? `perspective(1200px) rotateX(32deg) rotateZ(${-heading}deg) scale(1.32)` : undefined, transformOrigin: "50% 68%", transition: "transform 420ms ease-out", backfaceVisibility: "hidden" }}>
+    <MapContainer center={center} zoom={origin ? 8 : 4} scrollWheelZoom={true} className={navigationStarted ? "liman-driving-camera" : ""} style={{ height: fullscreen ? "100%" : navigationStarted ? "62vh" : "340px", minHeight: fullscreen ? "100%" : navigationStarted ? "420px" : "300px", width: "100%", transform: navigationStarted ? `perspective(1200px) rotateX(32deg) rotateZ(${-navHeading}deg) scale(1.32)` : undefined, transformOrigin: "50% 68%", transition: "transform 420ms ease-out", backfaceVisibility: "hidden" }}>
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
