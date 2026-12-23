@@ -96,3 +96,14 @@
  .mapTop{padding:0 5px}
  .mapCanvas{height:calc(100dvh - 345px);min-height:280px}
 }
+
+
+/* Câmera de navegação em perspectiva: visão mais baixa e estrada à frente. */
+.liman-driving-camera{
+  transform: perspective(1050px) rotateX(25deg) scale(1.13);
+  transform-origin: 50% 68%;
+  transition: transform 450ms ease;
+}
+.mapSection:has(.navigationPanel) .mapCanvas{
+  perspective: 1050px;
+}
