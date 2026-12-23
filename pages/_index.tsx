@@ -11,29 +11,25 @@ import { postTravelAssistant } from '../endpoints/travel-assistant_POST.schema';
 async function speakNavigation(message: string) {
   if (!message.trim()) return;
 
-  // No APK Android, usa o mecanismo nativo do sistema em vez do SpeechSynthesis
-  // do WebView, que pode não disponibilizar áudio em alguns aparelhos.
+  // Prioriza o mecanismo nativo do Android. Não escolhe índice de voz:
+  // a lista do Android pode mudar entre aparelhos e versões do mecanismo TTS.
   if (Capacitor.isNativePlatform()) {
     try {
-      await TextToSpeech.stop();
-      let voices: any[] = [];
-      try {
-        const available = await TextToSpeech.getSupportedVoices();
-        voices = available.voices || [];
-      } catch {
-        // A voz padrão do Android ainda pode funcionar sem listar as vozes.
+      await TextToSpeech.stop().catch(() => {});
+      const languageOptions = ['pt-BR', 'pt-PT', 'pt'];
+      let language = 'pt-BR';
+      for (const candidate of languageOptions) {
+        try {
+          const result = await TextToSpeech.isLanguageSupported({ lang: candidate });
+          if (result.supported) { language = candidate; break; }
+        } catch { /* tenta a próxima variante */ }
       }
-      const ptVoices = voices.filter(voice => /^pt[-_]BR$/i.test(voice.lang || ''));
-      const preferredVoice = ptVoices.find(voice =>
-        /female|femin|mulher|luciana|francisca|maria|camila|fernanda|bruna|vit[oó]ria|sofia|helena/i.test(voice.name || '')
-      ) || ptVoices[0];
       await TextToSpeech.speak({
         text: message,
-        lang: preferredVoice?.lang || 'pt-BR',
-        rate: 0.9,
-        pitch: 1.08,
+        lang: language,
+        rate: 0.95,
+        pitch: 1.05,
         volume: 1,
-        ...(preferredVoice ? { voice: voices.indexOf(preferredVoice) } : {}),
         queueStrategy: 0
       });
       return;
@@ -44,27 +40,17 @@ async function speakNavigation(message: string) {
 
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   const synth = window.speechSynthesis;
-  let voices = synth.getVoices();
-  if (!voices.length) {
-    await new Promise<void>(resolve => {
-      const done = () => resolve();
-      synth.addEventListener('voiceschanged', done, { once: true });
-      window.setTimeout(done, 900);
-    });
-    voices = synth.getVoices();
-  }
+  const voices = synth.getVoices();
   const utterance = new SpeechSynthesisUtterance(message);
   utterance.lang = 'pt-BR';
-  utterance.pitch = 1.08;
-  utterance.rate = 0.9;
+  utterance.pitch = 1.05;
+  utterance.rate = 0.95;
   utterance.volume = 1;
-  const ptVoices = voices.filter(voice => /^pt[-_]BR$/i.test(voice.lang));
-  const femaleVoice = ptVoices.find(voice => /female|femin|mulher|luciana|francisca|maria|camila|fernanda|bruna|vit[oó]ria|sofia|helena/i.test(voice.name));
-  utterance.voice = femaleVoice || ptVoices.find(voice => voice.default) || ptVoices[0] || null;
+  utterance.voice = voices.find(voice => /^pt[-_]BR$/i.test(voice.lang)) || null;
   try {
     synth.cancel();
     synth.speak(utterance);
-    window.setTimeout(() => { if (synth.paused) synth.resume(); }, 150);
+    window.setTimeout(() => { if (synth.paused) synth.resume(); }, 250);
   } catch (error) {
     console.warn('Não foi possível reproduzir a instrução de voz.', error);
   }
@@ -86,6 +72,7 @@ export default function HomePage() {
   const [navHeading, setNavHeading] = useState(0);
   const previousNavPosition = useRef<{ latitude: number; longitude: number } | null>(null);
   const previousManeuverDistance = useRef<{ index: number; distance: number } | null>(null);
+  const routeProgressRef = useRef<{ routeId: string; index: number } | null>(null);
   const [networkOnline, setNetworkOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const [weather, setWeather] = useState<any>(null);
   const [weatherStatus, setWeatherStatus] = useState('');
@@ -115,7 +102,7 @@ export default function HomePage() {
   useEffect(() => {
     if (!navigationStarted || !navigator.geolocation) return;
     const watchId = navigator.geolocation.watchPosition(position => {
-      const { latitude, longitude, heading, speed } = position.coords;
+      const { latitude, longitude, heading, speed, accuracy } = position.coords;
       const nextPosition = { latitude, longitude };
       const previous = previousNavPosition.current;
       setNavPosition(nextPosition);
@@ -125,49 +112,87 @@ export default function HomePage() {
         setNavHeading(calculateBearing(previous.latitude, previous.longitude, latitude, longitude));
       }
       previousNavPosition.current = nextPosition;
+
       const destinationPoint = mapDestination;
       if (destinationPoint && distanceMeters(latitude, longitude, destinationPoint.lat, destinationPoint.lon) < 45) {
         if (lastAnnouncedStep !== -2) {
           setLastAnnouncedStep(-2);
-          speakNavigation('Você chegou ao destino. Parabéns!');
+          void speakNavigation('Você chegou ao destino. Parabéns!');
         }
         setNavigationStarted(false);
         return;
       }
-      const steps = chosen?.steps || [];
-      if (!steps.length) return;
-      const nextIndex = currentStepIndex + 1;
-      const nextStep = steps[nextIndex];
-      const loc = nextStep?.location;
-      if (!loc) return;
-      const distance = distanceMeters(latitude, longitude, loc[1], loc[0]);
-      const previousRecord = previousManeuverDistance.current?.index === nextIndex
-        ? previousManeuverDistance.current
-        : null;
-      const minimumDistance = Math.min(previousRecord?.minimumDistance ?? Number.POSITIVE_INFINITY, distance);
-      previousManeuverDistance.current = { index: nextIndex, distance, minimumDistance };
 
-      // Considera a menor distância observada, não apenas a última leitura.
-      // Assim o GPS consegue reconhecer que a curva já ficou para trás mesmo
-      // quando uma atualização chega com alguns segundos de atraso.
-      const reachedManeuver = distance < 48;
-      const passedManeuver = minimumDistance < 170 && distance > minimumDistance + 42;
-      const instruction = nextStep.instruction || 'Continue seguindo pela rota.';
-      if (reachedManeuver || passedManeuver) {
-        if (reachedManeuver && lastAnnouncedStep !== nextIndex) {
-          setLastAnnouncedStep(nextIndex);
-          void speakNavigation(`Agora, ${instruction.charAt(0).toLowerCase()} ${instruction.slice(1)}.`);
+      const route = chosen;
+      const steps = route?.steps || [];
+      const routeCoordinates: [number, number][] = route?.geometry?.coordinates || [];
+      if (!steps.length || !routeCoordinates.length) return;
+
+      // Acompanha o avanço ao longo da linha da rota, em vez de concluir que
+      // uma curva foi ultrapassada só porque o GPS se afastou alguns metros.
+      const previousProgress = routeProgressRef.current?.routeId === route.id
+        ? routeProgressRef.current.index
+        : null;
+      const searchStart = previousProgress === null ? 0 : Math.max(0, previousProgress - 8);
+      const searchEnd = previousProgress === null
+        ? routeCoordinates.length
+        : Math.min(routeCoordinates.length, previousProgress + 500);
+      let nearestIndex = previousProgress ?? 0;
+      let nearestDistance = Number.POSITIVE_INFINITY;
+      for (let i = searchStart; i < searchEnd; i++) {
+        const [lon, lat] = routeCoordinates[i];
+        const distance = distanceMeters(latitude, longitude, lat, lon);
+        if (distance < nearestDistance) {
+          nearestDistance = distance;
+          nearestIndex = i;
         }
-        setCurrentStepIndex(nextIndex);
+      }
+      const acceptableDistance = Math.max(65, Math.min(110, (accuracy || 0) * 1.5));
+      if (nearestDistance <= acceptableDistance) {
+        routeProgressRef.current = {
+          routeId: route.id,
+          index: Math.max(previousProgress ?? 0, nearestIndex)
+        };
+      }
+      const progressIndex = routeProgressRef.current?.routeId === route.id
+        ? routeProgressRef.current.index
+        : -1;
+
+      let nextIndex = currentStepIndex + 1;
+      let latestPassedIndex = currentStepIndex;
+      while (nextIndex < steps.length) {
+        const maneuver = steps[nextIndex];
+        const maneuverIndex = maneuver.routeIndex;
+        if (typeof maneuverIndex !== 'number' || progressIndex < maneuverIndex - 2) break;
+
+        // Se o ponto da manobra já ficou para trás na rota, pula a instrução
+        // antiga sem anunciá-la como se o usuário ainda estivesse chegando.
+        const hasPassed = progressIndex > maneuverIndex + 4;
+        const distance = maneuver.location
+          ? distanceMeters(latitude, longitude, maneuver.location[1], maneuver.location[0])
+          : Number.POSITIVE_INFINITY;
+        if (!hasPassed && distance < 85 && lastAnnouncedStep !== nextIndex) {
+          setLastAnnouncedStep(nextIndex);
+          void speakNavigation(`Agora, ${(maneuver.instruction || 'siga pela rota').toLowerCase()}.`);
+        }
+        latestPassedIndex = nextIndex;
+        nextIndex++;
+      }
+      if (latestPassedIndex > currentStepIndex) {
+        setCurrentStepIndex(latestPassedIndex);
         previousManeuverDistance.current = null;
         return;
       }
 
-      if (distance < 350 && lastAnnouncedStep !== nextIndex) {
-        setLastAnnouncedStep(nextIndex);
-        void speakNavigation(`Em ${Math.max(10, Math.round(distance / 10) * 10)} metros, ${instruction.charAt(0).toLowerCase()} ${instruction.slice(1)}.`);
+      const upcoming = steps[nextIndex];
+      if (upcoming?.location && progressIndex >= 0 && lastAnnouncedStep !== nextIndex) {
+        const distance = distanceMeters(latitude, longitude, upcoming.location[1], upcoming.location[0]);
+        if (distance < 600) {
+          setLastAnnouncedStep(nextIndex);
+          void speakNavigation(`Em ${Math.max(20, Math.round(distance / 10) * 10)} metros, ${(upcoming.instruction || 'siga pela rota').toLowerCase()}.`);
+        }
       }
-    }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 });
     return () => navigator.geolocation.clearWatch(watchId);
   }, [navigationStarted, chosen, currentStepIndex, lastAnnouncedStep, mapDestination]);
 
@@ -525,7 +550,8 @@ export default function HomePage() {
         steps: (r.legs || []).flatMap((leg: any) => leg.steps || []).map((step: any) => ({
           instruction: buildTurnInstruction(step),
           distance: step.distance || 0,
-          location: step.maneuver?.location || null
+          location: step.maneuver?.location || null,
+          routeIndex: step.maneuver?.location ? findNearestRouteIndex(r.geometry.coordinates, step.maneuver.location) : null
         }))
       }));
       setNavigationStarted(false);
@@ -557,6 +583,7 @@ export default function HomePage() {
     setLastAnnouncedStep(0);
     previousManeuverDistance.current = null;
     previousNavPosition.current = null;
+    routeProgressRef.current = null;
     setNavigationStarted(true);
     setMapFullscreen(false);
     setRouteError('');
@@ -658,6 +685,15 @@ function calculateBearing(lat1: number, lon1: number, lat2: number, lon2: number
   const y = Math.sin(rad(lon2 - lon1)) * Math.cos(rad(lat2));
   const x = Math.cos(rad(lat1)) * Math.sin(rad(lat2)) - Math.sin(rad(lat1)) * Math.cos(rad(lat2)) * Math.cos(rad(lon2 - lon1));
   return deg(Math.atan2(y, x));
+}
+function findNearestRouteIndex(coordinates: [number, number][], location: [number, number]) {
+  let bestIndex = 0;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  coordinates.forEach(([lon, lat], index) => {
+    const distance = distanceMeters(lat, lon, location[1], location[0]);
+    if (distance < bestDistance) { bestDistance = distance; bestIndex = index; }
+  });
+  return bestIndex;
 }
 function buildTurnInstruction(step: any) {
   const type = step.maneuver?.type || 'continue';
