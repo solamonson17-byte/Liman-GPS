@@ -107,3 +107,15 @@
 .mapSection:has(.navigationPanel) .mapCanvas{
   perspective: 1050px;
 }
+
+
+/* Instrução de navegação GPS em verde, no topo do mapa. */
+.navigationPanel{position:absolute!important;top:68px!important;left:12px!important;right:12px!important;bottom:auto!important;z-index:8!important;margin:0!important;padding:14px 16px!important;gap:6px!important;background:#15803d!important;border:0!important;border-radius:15px!important;color:#fff!important;box-shadow:0 4px 18px #123a2655!important}
+.navigationPanel .eyebrow,.navigationPanel .navigationDestination{color:#dcfce7!important}
+.navigationPanel .navigationInstruction{display:flex;align-items:center;gap:12px;color:#fff}
+.navigationPanel .navigationInstruction svg{flex:none;transform:rotate(0deg)}
+.navigationPanel .navigationInstruction strong{font-size:19px;line-height:1.25;color:#fff!important}
+.navigationPanel .navigationDistance{font-size:15px;font-weight:800;color:#fff}
+.navigationPanel .navigationDestination{font-size:11px!important;font-weight:600}
+.navigationPanel button{margin-top:3px;background:#fff!important;color:#166534!important}
+.navigationMap .mapCanvas{height:100dvh!important;min-height:0!important}
