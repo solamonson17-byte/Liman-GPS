@@ -10,25 +10,29 @@ import { postTravelAssistant } from '../endpoints/travel-assistant_POST.schema';
 function speakNavigation(message: string) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window) || !message.trim()) return;
   const synth = window.speechSynthesis;
-  synth.cancel();
   const utterance = new SpeechSynthesisUtterance(message);
   utterance.lang = 'pt-BR';
-  utterance.pitch = 1.08;
-  utterance.rate = 0.94;
+  utterance.pitch = 1.12;
+  utterance.rate = 0.9;
   utterance.volume = 1;
-  let started = false;
-  const speak = () => {
-    if (started) return;
-    const voices = synth.getVoices();
-    const pt = voices.filter(v => /^pt[-_]BR/i.test(v.lang));
-    const preferred = pt.find(v => /female|femin|mulher|luciana|francisca|maria|camila|fernanda|bruna|vit[oó]ria|sofia|helena/i.test(v.name));
-    utterance.voice = preferred || pt.find(v => v.default) || pt[0] || null;
-    started = true;
-    synth.removeEventListener('voiceschanged', speak);
-    try { synth.speak(utterance); if (synth.paused) synth.resume(); } catch { /* síntese indisponível */ }
-  };
-  synth.addEventListener('voiceschanged', speak);
-  window.setTimeout(speak, 900);
+
+  // Prefere uma voz brasileira feminina quando o Android disponibiliza uma.
+  const voices = synth.getVoices();
+  const ptVoices = voices.filter(voice => /^pt[-_]BR$/i.test(voice.lang));
+  const femaleVoice = ptVoices.find(voice => /female|femin|mulher|luciana|francisca|maria|camila|fernanda|bruna|vit[oó]ria|sofia|helena/i.test(voice.name));
+  const googleBrazilian = ptVoices.find(voice => /google.*portugu[eê]s|portugu[eê]s.*brasil/i.test(voice.name));
+  utterance.voice = femaleVoice || googleBrazilian || ptVoices.find(voice => voice.default) || ptVoices[0] || null;
+
+  // Fala imediatamente: alguns celulares só liberam o áudio após o toque do usuário.
+  try {
+    synth.cancel();
+    synth.speak(utterance);
+    window.setTimeout(() => {
+      if (synth.paused) synth.resume();
+    }, 150);
+  } catch {
+    // O aparelho pode não disponibilizar síntese de voz.
+  }
 }
 
 export default function HomePage() {
@@ -46,6 +50,7 @@ export default function HomePage() {
   const [navPosition, setNavPosition] = useState<{ latitude: number; longitude: number } | null>(null);
   const [navHeading, setNavHeading] = useState(0);
   const previousNavPosition = useRef<{ latitude: number; longitude: number } | null>(null);
+  const previousManeuverDistance = useRef<{ index: number; distance: number } | null>(null);
   const [networkOnline, setNetworkOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   const [weather, setWeather] = useState<any>(null);
   const [weatherStatus, setWeatherStatus] = useState('');
@@ -101,12 +106,25 @@ export default function HomePage() {
       const loc = nextStep?.location;
       if (!loc) return;
       const distance = distanceMeters(latitude, longitude, loc[1], loc[0]);
+      const previousDistance = previousManeuverDistance.current?.index === nextIndex
+        ? previousManeuverDistance.current.distance
+        : null;
+      previousManeuverDistance.current = { index: nextIndex, distance };
+
       if (distance < 350 && lastAnnouncedStep !== nextIndex) {
         setLastAnnouncedStep(nextIndex);
         const instruction = nextStep.instruction || 'Continue seguindo pela rota.';
         speakNavigation(`Em ${Math.max(10, Math.round(distance / 10) * 10)} metros, ${instruction.charAt(0).toLowerCase()} ${instruction.slice(1)}.`);
       }
-      if (distance < 35) setCurrentStepIndex(nextIndex);
+
+      // Avança ao chegar perto do ponto ou quando o GPS detecta que o veículo
+      // passou pelo ponto de manobra e começou a se afastar dele.
+      const reachedManeuver = distance < 45;
+      const passedManeuver = previousDistance !== null && previousDistance < 120 && distance > previousDistance + 18;
+      if (reachedManeuver || passedManeuver) {
+        setCurrentStepIndex(nextIndex);
+        previousManeuverDistance.current = null;
+      }
     }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
     return () => navigator.geolocation.clearWatch(watchId);
   }, [navigationStarted, chosen, currentStepIndex, lastAnnouncedStep, mapDestination]);
@@ -495,6 +513,8 @@ export default function HomePage() {
     if (!chosen) { setRouteError('Calcule e escolha uma rota antes de começar.'); return; }
     setCurrentStepIndex(0);
     setLastAnnouncedStep(0);
+    previousManeuverDistance.current = null;
+    previousNavPosition.current = null;
     setNavigationStarted(true);
     setMapFullscreen(false);
     setRouteError('');
