@@ -1,37 +1,72 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Geolocation } from '@capacitor/geolocation';
 import { Capacitor } from '@capacitor/core';
+import { TextToSpeech } from '@capacitor-community/text-to-speech';
 import { MapPin, Navigation, Search, Menu, Layers, CloudLightning, Construction, AlertTriangle, Compass, MessageCircle, Download, Clock3, Route, Sparkles, ChevronRight, ArrowLeftRight, LocateFixed, ShieldCheck, X, Send, Bookmark, CarFront, Mountain, Hotel, Fuel, Maximize2, Minimize2, Mic } from 'lucide-react';
 import styles from './_index.module.css';
 import WorldMap from '../components/WorldMap';
 import { postTravelAssistant } from '../endpoints/travel-assistant_POST.schema';
 
 
-function speakNavigation(message: string) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !message.trim()) return;
+async function speakNavigation(message: string) {
+  if (!message.trim()) return;
+
+  // No APK Android, usa o mecanismo nativo do sistema em vez do SpeechSynthesis
+  // do WebView, que pode não disponibilizar áudio em alguns aparelhos.
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await TextToSpeech.stop();
+      let voices: any[] = [];
+      try {
+        const available = await TextToSpeech.getSupportedVoices();
+        voices = available.voices || [];
+      } catch {
+        // A voz padrão do Android ainda pode funcionar sem listar as vozes.
+      }
+      const ptVoices = voices.filter(voice => /^pt[-_]BR$/i.test(voice.lang || ''));
+      const preferredVoice = ptVoices.find(voice =>
+        /female|femin|mulher|luciana|francisca|maria|camila|fernanda|bruna|vit[oó]ria|sofia|helena/i.test(voice.name || '')
+      ) || ptVoices[0];
+      await TextToSpeech.speak({
+        text: message,
+        lang: preferredVoice?.lang || 'pt-BR',
+        rate: 0.9,
+        pitch: 1.08,
+        volume: 1,
+        ...(preferredVoice ? { voice: voices.indexOf(preferredVoice) } : {}),
+        queueStrategy: 0
+      });
+      return;
+    } catch (error) {
+      console.warn('A voz nativa não iniciou; tentando a voz do navegador.', error);
+    }
+  }
+
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   const synth = window.speechSynthesis;
+  let voices = synth.getVoices();
+  if (!voices.length) {
+    await new Promise<void>(resolve => {
+      const done = () => resolve();
+      synth.addEventListener('voiceschanged', done, { once: true });
+      window.setTimeout(done, 900);
+    });
+    voices = synth.getVoices();
+  }
   const utterance = new SpeechSynthesisUtterance(message);
   utterance.lang = 'pt-BR';
-  utterance.pitch = 1.12;
+  utterance.pitch = 1.08;
   utterance.rate = 0.9;
   utterance.volume = 1;
-
-  // Prefere uma voz brasileira feminina quando o Android disponibiliza uma.
-  const voices = synth.getVoices();
   const ptVoices = voices.filter(voice => /^pt[-_]BR$/i.test(voice.lang));
   const femaleVoice = ptVoices.find(voice => /female|femin|mulher|luciana|francisca|maria|camila|fernanda|bruna|vit[oó]ria|sofia|helena/i.test(voice.name));
-  const googleBrazilian = ptVoices.find(voice => /google.*portugu[eê]s|portugu[eê]s.*brasil/i.test(voice.name));
-  utterance.voice = femaleVoice || googleBrazilian || ptVoices.find(voice => voice.default) || ptVoices[0] || null;
-
-  // Fala imediatamente: alguns celulares só liberam o áudio após o toque do usuário.
+  utterance.voice = femaleVoice || ptVoices.find(voice => voice.default) || ptVoices[0] || null;
   try {
     synth.cancel();
     synth.speak(utterance);
-    window.setTimeout(() => {
-      if (synth.paused) synth.resume();
-    }, 150);
-  } catch {
-    // O aparelho pode não disponibilizar síntese de voz.
+    window.setTimeout(() => { if (synth.paused) synth.resume(); }, 150);
+  } catch (error) {
+    console.warn('Não foi possível reproduzir a instrução de voz.', error);
   }
 }
 
