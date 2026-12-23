@@ -14,11 +14,17 @@ function Recenter({ point, active }: { point: Point | null; active: boolean }) {
   return null;
 }
 
-function FollowNavigation({ point }: { point: Point | null }) {
+function FollowNavigation({ point, heading }: { point: Point | null; heading: number }) {
   const map = useMap();
   useEffect(() => {
-    if (point) map.setView([point.lat, point.lon], 17, { animate: true });
-  }, [point?.lat, point?.lon, map]);
+    if (!point) return;
+    // Mantém o veículo mais abaixo na tela e mostra mais estrada à frente.
+    const radians = heading * Math.PI / 180;
+    const distanceAhead = 48;
+    const lat = point.lat + (distanceAhead / 111320) * Math.cos(radians);
+    const lon = point.lon + (distanceAhead / (111320 * Math.max(0.2, Math.cos(point.lat * Math.PI / 180)))) * Math.sin(radians);
+    map.setView([lat, lon], 18, { animate: true });
+  }, [point?.lat, point?.lon, heading, map]);
   return null;
 }
 
@@ -40,13 +46,13 @@ export default function WorldMap({
     : userLocation ? [userLocation.lat, userLocation.lon] : [-14.235, -51.9253];
 
   return (
-    <MapContainer center={center} zoom={origin ? 8 : 4} scrollWheelZoom={true} style={{ height: fullscreen ? "100%" : navigationStarted ? "62vh" : "340px", minHeight: fullscreen ? "100%" : navigationStarted ? "420px" : "300px", width: "100%" }}>
+    <MapContainer center={center} zoom={origin ? 8 : 4} scrollWheelZoom={true} className={navigationStarted ? "liman-driving-camera" : ""} style={{ height: fullscreen ? "100%" : navigationStarted ? "62vh" : "340px", minHeight: fullscreen ? "100%" : navigationStarted ? "420px" : "300px", width: "100%" }}>
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <Recenter point={origin || userLocation} active={navigationStarted} />
-      {navigationStarted && <FollowNavigation point={navPosition || userLocation} />}
+      {navigationStarted && <FollowNavigation point={navPosition || userLocation} heading={navHeading} />}
       {routes.map(route => (
         <Polyline
           key={route.id}
