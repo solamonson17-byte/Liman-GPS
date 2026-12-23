@@ -98,6 +98,9 @@ export default function HomePage() {
   const [coordinates, setCoordinates] = useState<{ latitude: number; longitude: number; accuracy: number } | null>(null);
   const chosen = useMemo(() => routeOptions.find(r => r.id === selectedRoute) || routeOptions[0] || null, [routeOptions, selectedRoute]);
   const currentStep = chosen?.steps?.[Math.min(currentStepIndex, Math.max(0, (chosen.steps?.length || 1) - 1))] || null;
+  const navigationDistance = currentStep?.location && navPosition
+    ? distanceMeters(navPosition.latitude, navPosition.longitude, currentStep.location[1], currentStep.location[0])
+    : (currentStep?.distance || 0);
 
   useEffect(() => {
     if (!navigationStarted || !navigator.geolocation) return;
@@ -537,7 +540,7 @@ export default function HomePage() {
         }
       }
       if (!data) throw new Error(`Não consegui calcular a rota. Confira sua internet, os nomes dos locais e tente novamente. (${lastRouteError})`);
-      const colors = ['#7c3aed', '#9b70e8', '#c4a7f5'];
+      const colors = ['#16a34a', '#22c55e', '#4ade80'];
       const options = data.routes.map((r: any, i: number) => ({
         id: String(i),
         name: i === 0 ? 'Mais rápida' : `Alternativa ${i}`,
@@ -585,7 +588,7 @@ export default function HomePage() {
     previousNavPosition.current = null;
     routeProgressRef.current = null;
     setNavigationStarted(true);
-    setMapFullscreen(false);
+    setMapFullscreen(true);
     setRouteError('');
     const first = chosen.steps?.[0]?.instruction || 'Siga pela rota indicada.';
     speakNavigation(`Navegação iniciada. ${first}`);
@@ -645,7 +648,7 @@ export default function HomePage() {
         {!networkOnline && <p className={styles.disclaimer}>Sem internet: o GPS pode continuar mostrando sua posição e o roteiro salvo pode permanecer visível, mas pesquisar lugares, calcular novas rotas e carregar partes do mapa exige conexão. Baixe/abra a rota antes de sair.</p>}
         <div className={styles.mapActions}><button onClick={saveOfflineTrip} className={offline ? styles.offlineActive : ''}><Download size={16}/>{offline ? 'Roteiro salvo' : 'Salvar rota neste celular'}</button><button onClick={locateMe}><LocateFixed size={16}/>{coordinates ? 'Atualizar GPS' : 'Minha localização'}</button></div>
         <div className={styles.notice}><LocateFixed size={17}/><span>{locationStatus}{coordinates && ` Coordenadas: ${coordinates.latitude.toFixed(5)}, ${coordinates.longitude.toFixed(5)}.`}</span></div>
-        {navigationStarted && <div className={styles.navigationPanel}><span className={styles.eyebrow}>NAVEGAÇÃO ATIVA</span><strong>{currentStep?.instruction || 'Siga pela rota indicada'}</strong><span>{currentStep ? `Manobra · ${formatDistance(currentStep.distance)}` : 'Siga com atenção e respeite a sinalização.'}</span><span className={styles.navigationDestination}>Destino: {destination} · {chosen?.distance || ''} da rota</span><button onClick={() => { setNavigationStarted(false); setMapFullscreen(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }}>Encerrar navegação</button></div>}
+        {navigationStarted && <div className={styles.navigationPanel}><span className={styles.eyebrow}>PRÓXIMA INSTRUÇÃO</span><div className={styles.navigationInstruction}><Navigation size={27} strokeWidth={3}/><strong>{currentStep?.instruction || 'Siga pela rota indicada'}</strong></div><span className={styles.navigationDistance}>{currentStep ? `Em ${formatDistance(navigationDistance)}` : 'Siga pela rota indicada'}</span><span className={styles.navigationDestination}>{destination}</span><button onClick={() => { setNavigationStarted(false); setMapFullscreen(false); if ('speechSynthesis' in window) window.speechSynthesis.cancel(); }}>Encerrar navegação</button></div>}
       </section>
 
       {!navigationStarted && <section className={styles.contentSection}>
