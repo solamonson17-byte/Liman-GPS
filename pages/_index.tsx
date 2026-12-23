@@ -85,6 +85,15 @@ export default function HomePage() {
         setNavHeading(calculateBearing(previous.latitude, previous.longitude, latitude, longitude));
       }
       previousNavPosition.current = nextPosition;
+      const destinationPoint = mapDestination;
+      if (destinationPoint && distanceMeters(latitude, longitude, destinationPoint.lat, destinationPoint.lon) < 45) {
+        if (lastAnnouncedStep !== -2) {
+          setLastAnnouncedStep(-2);
+          speakNavigation('Você chegou ao destino. Parabéns!');
+        }
+        setNavigationStarted(false);
+        return;
+      }
       const steps = chosen?.steps || [];
       if (!steps.length) return;
       const nextIndex = currentStepIndex + 1;
@@ -94,12 +103,13 @@ export default function HomePage() {
       const distance = distanceMeters(latitude, longitude, loc[1], loc[0]);
       if (distance < 350 && lastAnnouncedStep !== nextIndex) {
         setLastAnnouncedStep(nextIndex);
-        speakNavigation(`${Math.round(distance)} metros. ${nextStep.instruction}`);
+        const instruction = nextStep.instruction || 'Continue seguindo pela rota.';
+        speakNavigation(`Em ${Math.max(10, Math.round(distance / 10) * 10)} metros, ${instruction.charAt(0).toLowerCase()} ${instruction.slice(1)}.`);
       }
       if (distance < 35) setCurrentStepIndex(nextIndex);
     }, () => {}, { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [navigationStarted, chosen, currentStepIndex, lastAnnouncedStep]);
+  }, [navigationStarted, chosen, currentStepIndex, lastAnnouncedStep, mapDestination]);
 
   useEffect(() => {
     const updateNetwork = () => setNetworkOnline(navigator.onLine);
