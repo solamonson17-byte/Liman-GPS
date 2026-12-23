@@ -66,6 +66,27 @@ jobs:
           print("Permissões de localização conferidas no AndroidManifest.xml")
           PY
 
+      - name: Permitir descoberta do serviço de voz do Android
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          manifest = path.read_text()
+          queries = """    <queries>
+              <intent>
+                  <action android:name="android.intent.action.TTS_SERVICE" />
+              </intent>
+          </queries>
+          """
+          if "<queries>" not in manifest:
+              marker = "    <application"
+              if marker not in manifest:
+                  raise SystemExit("Não encontrei a tag application no AndroidManifest.xml")
+              manifest = manifest.replace(marker, queries + marker, 1)
+              path.write_text(manifest)
+          print("Consulta ao serviço de voz do Android configurada")
+          PY
+
       - name: Sincronizar app nativo
         run: npx cap sync android
 
