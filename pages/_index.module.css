@@ -127,3 +127,8 @@
 .navigationMap .mapCanvas :global(.leaflet-container){height:100%!important;width:100%!important}
 .navigationMap .navigationDistance{color:#fff!important}
 .navigationMap .mapActions{display:none!important}
+
+/* Keep navigation instructions above Leaflet panes, including after resize. */
+.mapSection.navigationMap .mapCanvas{isolation:isolate!important;z-index:0!important;}
+.mapSection.navigationMap .mapTop{position:relative;z-index:2!important;}
+.mapSection.navigationMap .navigationPanel{z-index:1000!important;top:calc(38px + env(safe-area-inset-top, 0px) + 8px)!important;}
