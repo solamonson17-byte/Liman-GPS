@@ -46,7 +46,7 @@ export default function WorldMap({
     : userLocation ? [userLocation.lat, userLocation.lon] : [-14.235, -51.9253];
 
   return (
-    <MapContainer center={center} zoom={origin ? 8 : 4} scrollWheelZoom={true} className={navigationStarted ? "liman-driving-camera" : ""} style={{ height: fullscreen ? "100%" : navigationStarted ? "62vh" : "340px", minHeight: fullscreen ? "100%" : navigationStarted ? "420px" : "300px", width: "100%", transform: navigationStarted ? `perspective(1200px) rotateX(32deg) rotateZ(${-navHeading}deg) scale(1.32)` : undefined, transformOrigin: "50% 68%", transition: "transform 420ms ease-out", backfaceVisibility: "hidden" }}>
+    <MapContainer center={center} zoom={origin ? 8 : 4} scrollWheelZoom={true} className={navigationStarted ? "liman-driving-camera" : ""} style={{ height: fullscreen || navigationStarted ? "100%" : "340px", minHeight: 0, width: "100%" }}>
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -57,13 +57,13 @@ export default function WorldMap({
         <Polyline
           key={route.id}
           positions={route.geometry.coordinates.map(([lon, lat]) => [lat, lon] as [number, number])}
-          pathOptions={{ color: route.id === selectedRoute ? "#7c3aed" : "#b7a8cc", weight: route.id === selectedRoute ? 6 : 3, opacity: route.id === selectedRoute ? 0.95 : 0.55 }}
+          pathOptions={{ color: route.id === selectedRoute ? (navigationStarted ? "#16a34a" : "#7c3aed") : "#b7a8cc", weight: route.id === selectedRoute ? 6 : 3, opacity: route.id === selectedRoute ? 0.95 : 0.55 }}
         />
       ))}
       {origin && <CircleMarker center={[origin.lat, origin.lon]} radius={9} pathOptions={{ color: "#fff", weight: 3, fillColor: "#16845b", fillOpacity: 1 }}><Popup>{origin.label || "Saída"}</Popup></CircleMarker>}
       {destination && <CircleMarker center={[destination.lat, destination.lon]} radius={9} pathOptions={{ color: "#fff", weight: 3, fillColor: "#d94841", fillOpacity: 1 }}><Popup>{destination.label || "Destino"}</Popup></CircleMarker>}
       {userLocation && !navigationStarted && <CircleMarker center={[userLocation.lat, userLocation.lon]} radius={7} pathOptions={{ color: "#fff", weight: 3, fillColor: "#7c3aed", fillOpacity: 1 }}><Popup>Localização deste celular</Popup></CircleMarker>}
-      {navigationStarted && navPosition && <Marker position={[navPosition.lat, navPosition.lon]} icon={L.divIcon({ className: "", html: `<div style="width:38px;height:38px;border-radius:50%;background:#fff;box-shadow:0 2px 12px #32145b66;display:grid;place-items:center;border:2px solid #7c3aed"><div style="width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:23px solid #7c3aed;transform:rotate(${navHeading}deg);transform-origin:50% 58%"></div></div>`, iconSize: [42, 42], iconAnchor: [21, 21] })}><Popup>Você está aqui</Popup></Marker>}
+      {navigationStarted && navPosition && <Marker position={[navPosition.lat, navPosition.lon]} icon={L.divIcon({ className: "", html: `<div style="width:38px;height:38px;border-radius:50%;background:#fff;box-shadow:0 2px 12px #32145b66;display:grid;place-items:center;border:2px solid #16a34a"><div style="width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:23px solid #16a34a;transform:rotate(${navHeading}deg);transform-origin:50% 58%"></div></div>`, iconSize: [42, 42], iconAnchor: [21, 21] })}><Popup>Você está aqui</Popup></Marker>}
     </MapContainer>
   );
 }
