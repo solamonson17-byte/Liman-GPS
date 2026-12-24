@@ -119,3 +119,11 @@
 .navigationPanel .navigationDestination{font-size:11px!important;font-weight:600}
 .navigationPanel button{margin-top:3px;background:#fff!important;color:#166534!important}
 .navigationMap .mapCanvas{height:100dvh!important;min-height:0!important}
+
+/* Mapa ocupa o espaço disponível sem transformar o contêiner Leaflet. */
+.mapSection.navigationMap{position:fixed!important;inset:0!important;width:100%!important;height:100dvh!important;margin:0!important;border:0!important;border-radius:0!important;display:flex!important;flex-direction:column!important;z-index:50!important;overflow:hidden!important}
+.navigationMap .mapTop{flex:0 0 38px!important}
+.navigationMap .mapCanvas{flex:1 1 0!important;height:0!important;min-height:0!important;position:relative!important;overflow:hidden!important}
+.navigationMap .mapCanvas :global(.leaflet-container){height:100%!important;width:100%!important}
+.navigationMap .navigationDistance{color:#fff!important}
+.navigationMap .mapActions{display:none!important}
