@@ -109,12 +109,31 @@ export default function HomePage() {
       const nextPosition = { latitude, longitude };
       const previous = previousNavPosition.current;
       setNavPosition(nextPosition);
-      if (Number.isFinite(heading) && heading !== null && (speed === null || speed > 0.8)) {
-        setNavHeading(heading);
-      } else if (previous && distanceMeters(previous.latitude, previous.longitude, latitude, longitude) > 3) {
-        setNavHeading(calculateBearing(previous.latitude, previous.longitude, latitude, longitude));
+      setCoordinates({ latitude, longitude, accuracy: accuracy || 0 });
+      try {
+        localStorage.setItem('liman-travel-live-location', JSON.stringify({
+          latitude, longitude, accuracy: accuracy || 0, updatedAt: new Date().toISOString()
+        }));
+      } catch { /* armazenamento local pode estar indisponível */ }
+
+      // Mantém a câmera estável quando o veículo está parado ou o GPS oscila.
+      // Só atualiza a direção quando há deslocamento real e uma leitura confiável.
+      const movedMeters = previous
+        ? distanceMeters(previous.latitude, previous.longitude, latitude, longitude)
+        : 0;
+      const moving = (speed !== null && speed > 1.4) || movedMeters > 5;
+      const reliableGpsHeading = Number.isFinite(heading) && heading !== null
+        && speed !== null && speed > 1.4 && (accuracy || 999) < 35;
+      if (moving && previous && movedMeters > 4) {
+        const measuredHeading = reliableGpsHeading
+          ? heading as number
+          : calculateBearing(previous.latitude, previous.longitude, latitude, longitude);
+        setNavHeading(current => {
+          const delta = ((measuredHeading - current + 540) % 360) - 180;
+          return (current + Math.max(-12, Math.min(12, delta * 0.28)) + 360) % 360;
+        });
       }
-      previousNavPosition.current = nextPosition;
+      if (movedMeters > 2) previousNavPosition.current = nextPosition;
 
       const destinationPoint = mapDestination;
       if (destinationPoint && distanceMeters(latitude, longitude, destinationPoint.lat, destinationPoint.lon) < 45) {
