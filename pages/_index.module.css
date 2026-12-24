@@ -98,14 +98,14 @@
 }
 
 
-/* Câmera de navegação em perspectiva: visão mais baixa e estrada à frente. */
+/* Câmera GPS estável: mapa reto, sem inclinação artificial que causa tremor visual. */
 .liman-driving-camera{
-  transform: perspective(1050px) rotateX(25deg) scale(1.13);
-  transform-origin: 50% 68%;
-  transition: transform 450ms ease;
+  transform: none;
+  transform-origin: center center;
+  transition: none;
 }
 .mapSection:has(.navigationPanel) .mapCanvas{
-  perspective: 1050px;
+  perspective: none;
 }
 
 
