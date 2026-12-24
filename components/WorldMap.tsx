@@ -36,7 +36,8 @@ function FollowNavigation({ point, heading }: { point: Point | null; heading: nu
     const distanceAhead = 48;
     const lat = point.lat + (distanceAhead / 111320) * Math.cos(radians);
     const lon = point.lon + (distanceAhead / (111320 * Math.max(0.2, Math.cos(point.lat * Math.PI / 180)))) * Math.sin(radians);
-    map.setView([lat, lon], 18, { animate: true });
+    if (map.getZoom() < 17) map.setZoom(18, { animate: false });
+    map.panTo([lat, lon], { animate: true, duration: 0.6 });
   }, [point?.lat, point?.lon, heading, map]);
   return null;
 }
