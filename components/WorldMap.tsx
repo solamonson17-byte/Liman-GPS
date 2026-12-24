@@ -14,6 +14,19 @@ function Recenter({ point, active }: { point: Point | null; active: boolean }) {
   return null;
 }
 
+function ResizeNavigation() {
+  const map = useMap();
+  useEffect(() => {
+    const el = map.getContainer();
+    const refresh = () => map.invalidateSize({ pan: false });
+    const observer = new ResizeObserver(refresh);
+    observer.observe(el);
+    const frame = requestAnimationFrame(refresh);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, [map]);
+  return null;
+}
+
 function FollowNavigation({ point, heading }: { point: Point | null; heading: number }) {
   const map = useMap();
   useEffect(() => {
@@ -47,6 +60,7 @@ export default function WorldMap({
 
   return (
     <MapContainer center={center} zoom={origin ? 8 : 4} scrollWheelZoom={true} className={navigationStarted ? "liman-driving-camera" : ""} style={{ height: fullscreen || navigationStarted ? "100%" : "340px", minHeight: 0, width: "100%" }}>
+      <ResizeNavigation />
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
